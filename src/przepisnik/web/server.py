@@ -287,7 +287,10 @@ class RecipeHandler(BaseHTTPRequestHandler):
             return None
         if path.startswith("/api/chef/"):
             chef = Chef(self._data_dir)
-            self._json(chef.run(path.removeprefix("/api/chef/"), payload))
+            result = chef.run(path.removeprefix("/api/chef/"), payload)
+            if "recipe" in result:
+                result["nutrition_ai_available"] = self._nutrition_estimator is not None
+            self._json(result)
             return None
         if path.startswith("/api/recipes/") and path.endswith("/merge-variants"):
             recipe_id = path.removeprefix("/api/recipes/").removesuffix("/merge-variants")

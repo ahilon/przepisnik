@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.16.1] - Unreleased
+
+- Estimate nutrition in a Kucharz AI recipe draft before saving it for the
+  first time when AI nutrition estimates are enabled.
+
 ## [1.16.0] - Unreleased
 
 - Keep the recipe close button visible and scroll the recipe independently of the
