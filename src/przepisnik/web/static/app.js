@@ -469,18 +469,23 @@ function renderDetail() {
 }
 async function openRecipe(id) {
   detailRequest?.abort();
-  detailRequest = new AbortController();
-  $("#detail-content").replaceChildren(element("p", "loading", "Wczytywanie przepisu…"));
-  if (!$("#detail").open) $("#detail").showModal();
+  const controller = new AbortController();
+  detailRequest = controller;
+  const dialog = $("#detail");
+  const content = $("#detail-content");
+  content.replaceChildren(element("p", "loading", "Wczytywanie przepisu…"));
+  if (!dialog.open) dialog.showModal();
+  content.scrollTop = 0;
   try {
-    const recipe = await request(`/api/recipes/${encodeURIComponent(id)}`, detailRequest.signal);
+    const recipe = await request(`/api/recipes/${encodeURIComponent(id)}`, controller.signal);
+    if (controller.signal.aborted || !dialog.open) return;
     detailRecipe = recipe;
     const preferred = $("#variant").value;
     selectedVariant = displayedVariant(recipe, preferred) ? preferred : Object.keys(recipe.variants)[0];
     displayedServings = displayedVariant(recipe, selectedVariant).servings;
     renderDetail();
   } catch (error) {
-    if (error.name !== "AbortError") $("#detail-content").replaceChildren(element("p", "error", error.message));
+    if (!controller.signal.aborted && dialog.open) content.replaceChildren(element("p", "error", error.message));
   }
 }
 $("#filters").addEventListener("submit", event => event.preventDefault());
@@ -501,7 +506,9 @@ $("#empty-reset").addEventListener("click", resetFilters);
 $("#previous").addEventListener("click", () => { state.page--; loadRecipes(); $("#main").scrollIntoView({ behavior: "smooth" }); });
 $("#next").addEventListener("click", () => { state.page++; loadRecipes(); $("#main").scrollIntoView({ behavior: "smooth" }); });
 $("#close-detail").addEventListener("click", () => $("#detail").close());
-$("#detail").addEventListener("close", () => detailRequest?.abort());
+$("#detail").addEventListener("close", () => {
+  if (!$("#detail").open) detailRequest?.abort();
+});
 $("#detail").addEventListener("click", event => { if (event.target === $("#detail")) {
   const rect = $("#detail").getBoundingClientRect();
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) $("#detail").close();
@@ -532,6 +539,42 @@ function editorField(parent, id, title, value = "", type = "text") {
   parent.append(label, input);
   return input;
 }
+function unitField(parent, id, { value = "", required = true, maxLength } = {}) {
+  const presets = ["g", "kg", "ml", "l", "szt.", "szklanka", "łyżka", "łyżeczka", "szczypta"];
+  const label = element("label", "", "Jednostka");
+  label.htmlFor = id;
+  const select = element("select", "unit-select");
+  select.id = id;
+  select.required = required;
+  const placeholder = new Option("Wybierz", "");
+  placeholder.disabled = true;
+  select.append(placeholder, ...presets.map(unit => new Option(unit, unit)), new Option("Inna", "custom"));
+  const custom = editorField(parent, `${id}-custom`, "Własna jednostka");
+  const customLabel = custom.previousElementSibling;
+  parent.prepend(label, select);
+  if (maxLength != null) custom.maxLength = maxLength;
+  custom.title = "Wpisz własną jednostkę.";
+  const initial = value || "";
+  select.value = !initial || presets.includes(initial) ? initial : "custom";
+  if (select.value === "custom") custom.value = initial;
+  function updateCustom() {
+    const isCustom = select.value === "custom";
+    customLabel.hidden = custom.hidden = !isCustom;
+    custom.required = isCustom;
+    if (isCustom) custom.pattern = ".*\\S.*";
+    else custom.removeAttribute("pattern");
+  }
+  select.addEventListener("change", updateCustom);
+  updateCustom();
+  return {
+    get value() { return (select.value === "custom" ? custom.value : select.value).trim(); },
+    clear() {
+      select.value = custom.value = "";
+      select.required = true;
+      updateCustom();
+    },
+  };
+}
 function categoryFields(form, name, title, values, choices) {
   const fieldset = element("fieldset", "editor-checks");
   fieldset.append(element("legend", "", title));
@@ -547,21 +590,22 @@ function rowButton(title, action) {
   const button = element("button", "secondary", title); button.type = "button";
   button.addEventListener("click", action); return button;
 }
-function ingredientFields(parent, kind, ingredients) {
+function ingredientFields(parent, kind, ingredients, allowLegacyUnitless) {
   parent.append(element("h3", "", "Składniki"));
-  const units = element("datalist"); units.id = `${kind}-units`;
-  for (const unit of ["g", "ml", "kg", "l", "łyżka", "łyżeczka", "szklanka", "szt.", "szczypta", "opakowanie"]) units.append(new Option(unit, unit));
-  const list = element("div", "ingredient-editor"); parent.append(units, list);
+  const list = element("div", "ingredient-editor"); parent.append(list);
   function add(ingredient = {}) {
     const row = element("div", "ingredient-row"); row.originalIngredient = ingredient;
     const id = `${kind}-ingredient-${++editorFieldSequence}`;
     const nameBox = element("div"); const amountBox = element("div"); const unitBox = element("div");
     const name = editorField(nameBox, `${id}-name`, "Nazwa składnika", ingredient.name); name.required = true; name.dataset.field = "name";
     const amount = editorField(amountBox, `${id}-amount`, "Ilość", ingredient.amount, "number"); amount.dataset.field = "amount";
-    const unit = editorField(unitBox, `${id}-unit`, "Jednostka", ingredient.unit); unit.dataset.field = "unit"; unit.setAttribute("list", units.id); unit.placeholder = "Wybierz lub wpisz";
+    row.unitField = unitField(unitBox, `${id}-unit`, {
+      value: ingredient.unit,
+      required: !allowLegacyUnitless || !ingredient.name || Boolean(ingredient.unit),
+    });
     const remove = rowButton("×", () => {
       if (list.children.length > 1) row.remove();
-      else { name.value = ""; amount.value = ""; unit.value = ""; row.originalIngredient = {}; row.querySelector(".ingredient-context")?.remove(); name.focus(); }
+      else { name.value = ""; amount.value = ""; row.unitField.clear(); row.originalIngredient = {}; row.querySelector(".ingredient-context")?.remove(); name.focus(); }
     });
     remove.className = "remove-ingredient"; remove.title = "Usuń składnik"; remove.setAttribute("aria-label", "Usuń składnik");
     row.append(nameBox, amountBox, unitBox, remove);
@@ -577,10 +621,11 @@ function readIngredients(fieldset) {
     const name = row.querySelector('[data-field="name"]').value.trim();
     const amountText = row.querySelector('[data-field="amount"]').value;
     const amount = amountText === "" ? null : Number(amountText);
-    const unit = row.querySelector('[data-field="unit"]').value.trim() || null;
+    const unit = row.unitField.value || null;
     if (!name) throw new Error("Podaj nazwę każdego składnika.");
     const quantityChanged = amount !== (original.amount ?? null) || unit !== (original.unit || null);
     if (name === original.name && !quantityChanged) return original;
+    if (!unit) throw new Error("Podaj jednostkę każdego nowego lub zmienionego składnika.");
     // An imported metric conversion is tied to the original ingredient and household amount.
     const metric = quantityChanged || amount != null ? { metric_amount: null, metric_unit: null } : {};
     return { ...original, ...metric, name, amount, unit, raw: null };
@@ -671,7 +716,7 @@ function addNutritionEstimateControls(fieldset, servings, available, updateOrigi
   button.setAttribute("aria-describedby", message.id);
   fieldset.append(button, message);
 }
-function variantFields(form, kind, variant, steps, recipe) {
+function variantFields(form, kind, variant, steps, recipe, allowLegacyUnitless = Boolean(recipe)) {
   const fieldset = element("fieldset", "editor-variant");
   fieldset.dataset.kind = kind;
   fieldset.originalVariant = variant;
@@ -679,7 +724,7 @@ function variantFields(form, kind, variant, steps, recipe) {
   fieldset.append(element("legend", "", labels[kind]));
   const servings = editorField(fieldset, `${kind}-servings`, "Liczba porcji", variant.servings, "number");
   servings.required = true; servings.min = "1"; servings.step = "1";
-  ingredientFields(fieldset, kind, variant.ingredients);
+  ingredientFields(fieldset, kind, variant.ingredients, allowLegacyUnitless);
   stepFields(fieldset, kind, variant.steps || steps);
   const nutrition = element("div", "editor-nutrition");
   for (const [key, title] of NUTRITION_FIELDS) {
@@ -778,7 +823,9 @@ function openEditor(recipe = null, chefDraft = null) {
   const favorite = editorField(form, "edit-favorite", "Ulubiony", "", "checkbox"); favorite.checked = recipe?.user.favorite || false;
   const variants = recipe?.variants || { family: { servings: 1, ingredients: [], nutrition: null } };
   const variantContainer = element("section", "editor-variants"); form.append(variantContainer);
-  for (const [kind, variant] of Object.entries(variants)) variantFields(variantContainer, kind, variant, recipe?.steps || [], recipe);
+  for (const [kind, variant] of Object.entries(variants)) {
+    variantFields(variantContainer, kind, variant, recipe?.steps || [], recipe, Boolean(recipe && !chefDraft));
+  }
   if (recipe) addVariantControls(variantContainer, recipe);
   if (!recipe) {
     const label = element("label", "", "Wariant nowego przepisu"); label.htmlFor = "edit-kind";

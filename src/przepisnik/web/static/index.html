@@ -56,7 +56,10 @@
       <footer><span id="app-version">Wczytywanie wersji…</span></footer>
     </main>
   </div>
-  <dialog id="detail" aria-labelledby="detail-title"><button id="close-detail" class="close" aria-label="Zamknij szczegóły">×</button><div id="detail-content"></div></dialog>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="detail-toolbar"><button id="close-detail" type="button" aria-label="Zamknij szczegóły" autofocus>×</button></div>
+    <div id="detail-content"></div>
+  </dialog>
 <dialog id="editor" aria-labelledby="editor-title"><div class="detail-inner"><h2 id="editor-title"></h2><form id="recipe-form"></form></div></dialog>
   <dialog id="shopping" aria-labelledby="shopping-title">
     <button id="close-shopping" class="close" aria-label="Zamknij listę zakupów" type="button">×</button>
@@ -70,8 +73,7 @@
       <form id="shopping-add" class="shopping-add">
         <h3>Dodaj własny produkt</h3>
         <label for="shopping-name">Produkt</label><input id="shopping-name" required maxlength="160" placeholder="np. pomidory">
-        <div class="shopping-add-amount"><div><label for="shopping-amount">Ilość</label><input id="shopping-amount" type="number" min="0" step="any" placeholder="np. 500"></div><div><label for="shopping-unit">Jednostka</label><input id="shopping-unit" list="shopping-units" maxlength="24" placeholder="g, ml, szt."></div></div>
-        <datalist id="shopping-units"><option value="g"><option value="kg"><option value="ml"><option value="l"><option value="szt."><option value="opak."></datalist>
+        <div class="shopping-add-amount"><div><label for="shopping-amount">Ilość</label><input id="shopping-amount" type="number" min="0" step="any" placeholder="np. 500"></div><div id="shopping-unit-field"></div></div>
         <button class="primary" type="submit">Dodaj produkt</button>
       </form>
     </div>

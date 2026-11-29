@@ -10,7 +10,7 @@ function shoppingMessage(message = "", error = false) {
 }
 function shoppingBusyState(busy) {
   shoppingBusy = busy;
-  $("#shopping").querySelectorAll("input, button:not(#close-shopping)").forEach(control => { control.disabled = busy; });
+  $("#shopping").querySelectorAll("input, select, button:not(#close-shopping)").forEach(control => { control.disabled = busy; });
   $("#clear-shopping").disabled = busy || shoppingState.items.length === 0;
   $("#export-shopping").disabled = busy || shoppingState.items.length === 0;
 }
@@ -47,14 +47,6 @@ async function saveShopping(change) {
 async function updateShopping(change) {
   try { await saveShopping(change); return true; } catch { return false; }
 }
-function shoppingField(parent, id, title, value, type = "text") {
-  const box = element("div", "shopping-field");
-  const label = element("label", "", title); label.htmlFor = id;
-  const input = element("input"); input.id = id; input.type = type; input.value = value ?? "";
-  if (type === "number") { input.min = "0"; input.step = "any"; input.placeholder = "Do ustalenia"; }
-  else { input.maxLength = 24; input.setAttribute("list", "shopping-units"); }
-  box.append(label, input); parent.append(box); return input;
-}
 function shoppingRow(item) {
   const row = element("form", `shopping-row${item.checked ? " is-checked" : ""}`); row.dataset.id = item.id;
   const product = element("div", "shopping-product");
@@ -66,8 +58,14 @@ function shoppingRow(item) {
   if (item.source) product.append(element("p", "shopping-source", item.source));
   row.append(product);
   const quantities = element("div", "shopping-quantities");
-  const amount = shoppingField(quantities, `amount-${item.id}`, "Ilość", item.amount, "number");
-  const unit = shoppingField(quantities, `unit-${item.id}`, "Jednostka", item.unit);
+  const amountBox = element("div", "shopping-field");
+  const unitBox = element("div", "shopping-field");
+  const amount = editorField(amountBox, `amount-${item.id}`, "Ilość", item.amount, "number");
+  amount.placeholder = "Do ustalenia";
+  const unit = unitField(unitBox, `unit-${item.id}`, {
+    value: item.unit, required: Boolean(item.unit), maxLength: 24,
+  });
+  quantities.append(amountBox, unitBox);
   const actions = element("div", "shopping-row-actions");
   const save = element("button", "secondary", "Zapisz ilość"); save.type = "submit";
   save.setAttribute("aria-label", `Zapisz ilość: ${item.name}`);
@@ -79,7 +77,7 @@ function shoppingRow(item) {
     event.preventDefault();
     updateShopping(doc => {
       const entry = doc.items.find(entry => entry.id === item.id);
-      entry.amount = amount.value === "" ? null : Number(amount.value); entry.unit = unit.value.trim();
+      entry.amount = amount.value === "" ? null : Number(amount.value); entry.unit = unit.value;
     });
   });
   return row;
@@ -167,13 +165,17 @@ $("#clear-shopping").addEventListener("click", async () => {
   if (await updateShopping(doc => { doc.items = []; })) shoppingMessage("Lista zakupów wyczyszczona.");
 });
 $("#export-shopping").addEventListener("click", exportShopping);
+const newShoppingUnit = unitField($("#shopping-unit-field"), "shopping-unit", { maxLength: 24 });
 $("#shopping-add").addEventListener("submit", async event => {
   event.preventDefault();
   const name = $("#shopping-name").value.trim();
   if (!name) { shoppingMessage("Podaj nazwę produktu.", true); return; }
   const amount = $("#shopping-amount").value === "" ? null : Number($("#shopping-amount").value);
-  const unit = $("#shopping-unit").value.trim();
-  if (await updateShopping(doc => { doc.items.push({ id: shoppingId(), name, amount, unit, checked: false, source: "" }); })) $("#shopping-add").reset();
+  const unit = newShoppingUnit.value;
+  if (await updateShopping(doc => { doc.items.push({ id: shoppingId(), name, amount, unit, checked: false, source: "" }); })) {
+    $("#shopping-add").reset();
+    newShoppingUnit.clear();
+  }
 });
 loadShopping().catch(() => { $("#shopping-count").textContent = "—"; });
 request("/api/version").then(result => { $("#app-version").textContent = `Przepisnik · wersja ${result.version}`; })
