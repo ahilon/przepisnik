@@ -74,14 +74,14 @@ class ApplicationActions:
         Args:
             name: Product name displayed in the shopping list.
             amount: Quantity as entered in the amount input.
-            unit: Unit as entered in the unit input.
+            unit: Standard unit to choose from the list.
 
         Returns:
             None: The product's shopping checkbox is visible.
         """
         self._page.get_by_label("Produkt", exact=True).fill(name)
         self._page.locator("#shopping-amount").fill(amount)
-        self._page.locator("#shopping-unit").fill(unit)
+        self._page.locator("#shopping-unit").select_option(unit)
         self._page.get_by_role("button", name="Dodaj produkt", exact=True).click()
         checkbox = self._page.get_by_role("checkbox", name=f"Mam: {name}", exact=True)
         checkbox.wait_for(state="visible")

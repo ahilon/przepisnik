@@ -15,6 +15,49 @@
 #editor{scroll-padding-bottom:110px}.editor-footer{position:sticky;bottom:0;z-index:3;margin:24px -36px 0;padding:14px 36px;background:var(--paper);border-top:1px solid var(--line);box-shadow:0 -8px 18px #17231e10}.editor-footer .error{margin:0 0 12px}.editor-footer .editor-actions{margin-top:0}@media(max-width:700px){.editor-footer{margin-inline:-24px;padding-inline:24px}}@media(max-width:500px){.editor-footer{margin-inline:-20px;padding-inline:20px}}
 .shopping-notice{margin:0 0 16px;padding:12px 14px;border-radius:7px;background:var(--soft);color:var(--green);font-size:13px;line-height:1.6}.link-button{border:0;background:none;padding:0;color:var(--green);font-weight:600;text-decoration:underline}
 .shopping-print{display:none}
+:root:has(#detail[open]),
+body:has(#detail[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+#detail {
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+#detail[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.detail-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+#close-detail {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 50%;
+  font-size: 25px;
+}
+#detail-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.unit-select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  font: inherit;
+  color: var(--ink);
+}
+.unit-select + label {
+  margin-top: 8px;
+}
 /* Keep every sidebar filter reachable in short desktop windows and at browser zoom. */
 .variant-merge-notice { margin: 18px 0; padding: 16px; border: 1px solid #b9d2f5; border-radius: 8px; background: #eef5ff; color: #174786; }
 .variant-merge-notice p { margin: 0 0 12px; }

@@ -98,6 +98,7 @@ def test_other_device_updates_are_not_overwritten(app_page: Page) -> None:
     )
     assert response.ok
     page.get_by_label("Produkt", exact=True).fill("Local product")
+    page.locator("#shopping-unit").select_option("szt.")
     page.get_by_role("button", name="Dodaj produkt", exact=True).click()
     expect(page.locator("#shopping-error")).to_contain_text("innym urządzeniu")
     expect(
@@ -123,6 +124,44 @@ def test_version_and_navigation_on_mobile(app_page: Page) -> None:
     app.open_shopping_list()
     app.add_product("Mobile product", "1", "szt.")
     assert page.locator("#shopping").evaluate("el => el.scrollWidth <= el.clientWidth")
+
+
+def test_custom_shopping_unit_is_required_and_persists(app_page: Page) -> None:
+    """Reject a missing unit and retain a valid custom unit after reloading.
+
+    Args:
+        app_page: Browser backed by a disposable shopping list.
+
+    Returns:
+        None: The unit appears in the saved product.
+    """
+    page = app_page
+    app = ApplicationActions(page)
+    app.open_shopping_list()
+    page.get_by_label("Produkt", exact=True).fill("Lemon")
+    unit = page.locator("#shopping-unit")
+    add = page.get_by_role("button", name="Dodaj produkt", exact=True)
+    add.click()
+    assert unit.evaluate("select => select.validity.valueMissing")
+    product = page.get_by_role("checkbox", name="Mam: Lemon", exact=True)
+    expect(product).to_have_count(0)
+    expect(unit.get_by_role("option", name="opakowanie", exact=True)).to_have_count(0)
+    unit.select_option(label="Inna")
+    custom = page.locator("#shopping-unit-custom")
+    custom.fill("   ")
+    add.click()
+    assert custom.evaluate("input => input.validity.patternMismatch")
+    expect(product).to_have_count(0)
+    custom.fill("plaster")
+    add.click()
+    expect(product).to_be_visible()
+    expect(custom).to_be_hidden()
+    expect(unit).to_have_value("")
+    page.reload()
+    app.open_shopping_list()
+    row = page.locator(".shopping-row").filter(has_text="Lemon")
+    expect(row.get_by_label("Własna jednostka", exact=True)).to_have_value("plaster")
+    return None
 
 
 def test_clear_list_requires_confirmation_and_persists(app_page: Page) -> None:

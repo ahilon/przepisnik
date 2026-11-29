@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.16.0] - Unreleased
+
+- Keep the recipe close button visible and scroll the recipe independently of the
+  collection on phones.
+- Choose a standard or custom unit when adding recipe ingredients and shopping
+  products. Existing entries without a unit can still be displayed.
+
 ## [1.15.1] - Unreleased
 
 - Keep the top tabs for meal times and use the side filter to find soups by
