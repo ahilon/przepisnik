@@ -52,7 +52,7 @@
     return message;
   }
   function showDraft(result) {
-    const recipe = result.recipe;
+    const recipe = {...result.recipe, nutrition_ai_available: result.nutrition_ai_available};
     const variant = Object.values(recipe.variants)[0];
     const card = element("article", "chef-bubble");
     card.append(element("h3", "", recipe.title), element("p", "", `Liczba porcji: ${variant.servings}`));
