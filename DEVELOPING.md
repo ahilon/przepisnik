@@ -42,6 +42,21 @@ uv sync --locked
 updating the lockfile. Use it after checkout or pulling changes. An intentional
 metadata/dependency update uses `uv sync`, followed by review of `uv.lock`.
 
+### Frontend formatting
+
+Use Node.js LTS and npm for the frontend formatter. Run these commands from the
+repository root:
+
+```powershell
+npm ci
+npm run format:check
+npm run format
+```
+
+`format:check` reports formatting differences, and `format` applies them to the
+JavaScript, CSS and HTML under `src/przepisnik/web/static/`. The npm lockfile pins
+Prettier for reproducible formatting. Use Ruff for Python formatting.
+
 ### GitHub authentication
 
 Skip login if the intended account is already authenticated:

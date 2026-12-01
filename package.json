@@ -1,0 +1,11 @@
+{
+  "name": "przepisnik-frontend-tools",
+  "private": true,
+  "scripts": {
+    "format": "prettier --write \"src/przepisnik/web/static/**/*.{js,css,html}\"",
+    "format:check": "prettier --check \"src/przepisnik/web/static/**/*.{js,css,html}\""
+  },
+  "devDependencies": {
+    "prettier": "3.10.1"
+  }
+}
