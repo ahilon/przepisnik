@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.16.2] - Unreleased
+
+- Add a pinned Prettier formatter and npm commands for checking and formatting
+  the frontend JavaScript, CSS and HTML.
+
 ## [1.16.1] - Unreleased
 
 - Estimate nutrition in a Kucharz AI recipe draft before saving it for the

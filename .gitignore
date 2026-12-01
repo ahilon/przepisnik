@@ -11,6 +11,9 @@ build/
 dist/
 *.egg-info/
 
+# Frontend development tools
+node_modules/
+
 # Recipe sources (personal diet plans), reference printouts and the generated database
 przepisy/
 referencja/
