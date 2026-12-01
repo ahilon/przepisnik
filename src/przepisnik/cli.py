@@ -36,6 +36,7 @@ from przepisnik.core.models import (
     UserMetadata,
     VariantKind,
 )
+from przepisnik.core.recipe_exchange import export_recipes
 from przepisnik.core.recipes import RecipeFilters, select_recipes, transfer_variant, update_metadata
 from przepisnik.errors import DraftError, PrzepisnikError, StoreError
 from przepisnik.parsers.registry import default_registry
@@ -125,6 +126,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "check-data", help="Validate stored recipes, image references and database integrity."
     )
     check_cmd.set_defaults(handler=_cmd_check_data)
+    export_cmd = commands.add_parser(
+        "export-db", help="Export recipes and photos to a new SQLite import file."
+    )
+    export_cmd.add_argument("output", type=Path)
+    export_cmd.set_defaults(handler=_cmd_export_db)
     _add_recipe_commands(commands)
     serve_cmd = commands.add_parser("serve", help="Run the recipe browser.")
     serve_cmd.add_argument(
@@ -137,6 +143,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     serve_cmd.set_defaults(handler=_cmd_serve)
     return parser
+
+
+def _cmd_export_db(args: argparse.Namespace) -> int:
+    """Write the selected collection as a portable SQLite file and print its size in recipes."""
+    count = export_recipes(args.data_dir, args.output)
+    print(json.dumps({"file": str(args.output), "recipes": count}, ensure_ascii=False))
+    return EXIT_OK
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:

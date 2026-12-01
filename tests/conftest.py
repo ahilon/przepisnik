@@ -12,6 +12,7 @@ from threading import Thread
 import pytest
 from container_runtime import ContainerApplication
 from playwright.sync_api import Page
+from recipe_import_fixtures import write_import_source
 from release_results import ReleaseResults
 from shared_variant_fixtures import shared_variant_recipe
 
@@ -19,6 +20,7 @@ from przepisnik.constants import IPV4_LOOPBACK
 from przepisnik.core.database import SqliteStore
 from przepisnik.core.migration import migrate_json
 from przepisnik.core.models import ImageData, Recipe
+from przepisnik.core.recipe_exchange import export_recipes
 from przepisnik.web.config import ServerConfig
 from przepisnik.web.nutrition_ai import NutritionEstimator
 from przepisnik.web.server import RecipeHandler, RecipeServer
@@ -71,6 +73,16 @@ def recipe_data(tmp_path: Path) -> Path:
     shutil.copyfile(fixtures / "placeholder.png", data_dir / "empty_dish.png")
     migrate_json(data_dir)
     return data_dir
+
+
+@pytest.fixture
+def recipe_import_file(tmp_path: Path, recipe_data: Path) -> Path:
+    """Make the three-recipe SQLite bundle independently of the destination."""
+    source = tmp_path / "import-source"
+    write_import_source(recipe_data, source)
+    output = tmp_path / "three-recipes.db"
+    assert export_recipes(source, output) == 3
+    return output
 
 
 @pytest.fixture

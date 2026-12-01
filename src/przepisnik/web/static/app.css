@@ -209,3 +209,57 @@ body:has(#detail[open]) {
 }
 #chef-budget { font-variant-numeric: tabular-nums; }
 @media print { #chef-tab, #chef { display: none; } }
+.recipe-actions,
+.recipe-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 15px;
+}
+.recipe-actions .primary,
+.recipe-import-actions .primary {
+  margin-top: 0;
+}
+#recipe-import {
+  width: min(560px, calc(100% - 24px));
+}
+#recipe-import-file {
+  max-width: 100%;
+}
+#recipe-import-preview {
+  min-width: 0;
+  margin: 16px 0;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+#recipe-import-preview legend {
+  padding: 0 4px;
+  font-size: 13px;
+}
+.recipe-import-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.recipe-import-choice + .recipe-import-choice {
+  border-top: 1px solid var(--line);
+}
+.recipe-import-choice input {
+  flex: 0 0 auto;
+  accent-color: var(--green);
+}
+.recipe-import-choice small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+}
+#recipe-import-result {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+}

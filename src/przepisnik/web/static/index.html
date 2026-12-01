@@ -8,6 +8,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
+  <script src="/recipe-import.js" defer></script>
   <script src="/shopping.js" defer></script>
   <script src="/chef.js" defer></script>
 </head>
@@ -34,7 +35,10 @@
     </aside>
     <main id="main">
       <header class="topbar"><span class="topbar-title">Przepisy</span><button id="open-shopping" class="shopping-launch" type="button">Lista zakupów <span id="shopping-count" class="count">0</span></button></header>
-      <button id="add-recipe" class="primary" type="button">+ Dodaj przepis</button>
+      <div class="recipe-actions">
+        <button id="add-recipe" class="primary" type="button">+ Dodaj przepis</button>
+        <button id="open-recipe-import" class="secondary" type="button">Importuj</button>
+      </div>
       <section class="intro">
         <p class="eyebrow">CODZIENNE GOTOWANIE, PO SWOJEMU</p>
         <h1>Na co masz dziś ochotę?</h1>
@@ -61,6 +65,26 @@
     <div id="detail-content"></div>
   </dialog>
 <dialog id="editor" aria-labelledby="editor-title"><div class="detail-inner"><h2 id="editor-title"></h2><form id="recipe-form"></form></div></dialog>
+  <dialog id="recipe-import" aria-labelledby="recipe-import-title">
+    <div class="detail-inner">
+      <h2 id="recipe-import-title">Importuj przepisy</h2>
+      <form id="recipe-import-form">
+        <label for="recipe-import-file">Plik SQLite (.db, .sqlite, .sqlite3)</label>
+        <input id="recipe-import-file" type="file" accept=".db,.sqlite,.sqlite3" autofocus>
+        <p id="recipe-import-status" class="detail-hint" role="status"></p>
+        <p id="recipe-import-error" class="error" role="alert" hidden></p>
+        <fieldset id="recipe-import-preview" hidden>
+          <legend>Przepisy do zapisania</legend>
+          <div id="recipe-import-choices"></div>
+        </fieldset>
+        <ul id="recipe-import-result" hidden></ul>
+        <div class="recipe-import-actions">
+          <button id="close-recipe-import" class="secondary" type="button">Zamknij</button>
+          <button id="save-recipe-import" class="primary" type="submit" disabled>Zapisz zaznaczone</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
   <dialog id="shopping" aria-labelledby="shopping-title">
     <button id="close-shopping" class="close" aria-label="Zamknij listę zakupów" type="button">×</button>
     <div class="shopping-inner">
