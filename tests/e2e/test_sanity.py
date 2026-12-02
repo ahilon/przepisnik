@@ -81,16 +81,19 @@ def test_recipe_list_loads_and_searches(sanity_page: Page) -> None:
 
 
 def test_recipe_details_show_products_steps_and_photo(sanity_page: Page) -> None:
-    """Read a recipe's quantities and preparation and load its stored image.
+    """Read a recipe's quantities and preparation and see its full photo.
 
     Args:
         sanity_page: Browser containing the controlled recipe and photo.
 
     Returns:
-        None: Actual recipe details and image are rendered.
+        None: Recipe details and the uncropped card and detail photos are visible.
     """
     page = sanity_page
     app = ApplicationActions(page)
+    card = page.get_by_role("button", name=f"Otwórz przepis: {RECIPE_TITLE}", exact=True)
+    expect(card.locator("img")).to_have_css("object-fit", "contain")
+
     app.open_recipe(RECIPE_TITLE)
     expect(page.locator("#detail-title")).to_have_text(RECIPE_TITLE)
     expect(page.locator(".ingredients")).to_contain_text("Sanity rice — 100 g")
@@ -100,6 +103,15 @@ def test_recipe_details_show_products_steps_and_photo(sanity_page: Page) -> None
     expect(image).to_have_js_property("complete", True)
     assert image.evaluate("image => image.naturalWidth > 0")
     expect(image).to_have_attribute("src", f"/images/{RECIPE_ID}")
+    assert image.evaluate(
+        """image => {
+            const photo = image.getBoundingClientRect();
+            const content = image.parentElement.getBoundingClientRect();
+            const proportionalWidth = photo.height * image.naturalWidth / image.naturalHeight;
+            return Math.abs(photo.width - proportionalWidth) <= 1
+                && photo.left > content.left && photo.right < content.right;
+        }"""
+    )
     return None
 
 

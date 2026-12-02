@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.17.1] - Unreleased
+
+- Show full recipe photos in the collection and center them with side margins
+  in the recipe details.
+
 ## [1.17.0] - Unreleased
 
 - Import recipes with photos from SQLite in the web app, with a preview and
