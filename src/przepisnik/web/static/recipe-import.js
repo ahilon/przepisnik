@@ -66,7 +66,7 @@
     const response = await fetch(`/api/recipe-import/${action}`, {
       method: "POST",
       body: new Blob(parts, { type: "application/octet-stream" }),
-      signal
+      signal,
     });
     const body = await response.json();
     if (response.status === 409 && body.revision) {
@@ -82,7 +82,7 @@
     dialog.showModal();
   });
   close.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", event => {
+  dialog.addEventListener("cancel", (event) => {
     if (saving) event.preventDefault();
   });
   dialog.addEventListener("close", () => currentPreview?.abort());
@@ -110,10 +110,12 @@
     }
   });
 
-  $("#recipe-import-form").addEventListener("submit", async event => {
+  $("#recipe-import-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (save.disabled || !fileInput.files[0]) return;
-    const selected = Array.from(choices.querySelectorAll("input:checked"), input => Number(input.value));
+    const selected = Array.from(choices.querySelectorAll("input:checked"), (input) =>
+      Number(input.value),
+    );
     const selection = JSON.stringify({ revision, selected }) + "\n";
     const previousStatus = status.textContent;
     saving = true;
