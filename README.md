@@ -96,6 +96,24 @@ reused or overwritten; choose a new directory for another build. Failed batches
 publish no partial collection. Sources stay untouched. Keep personal PDFs under
 ignored `przepisy/`, output under `data/` and private alias config in `local-artifacts/`.
 
+## Import a SQLite collection in the browser
+
+Select **Importuj** next to **Dodaj przepis**, open a Przepiśnik SQLite file and
+choose which recipes to save. The preview labels matching titles and exact
+duplicates. Both start unchecked. A selected duplicate is saved as a separate
+copy. The final screen lists the recipes saved.
+
+A regular `recipes.sqlite3` file carries recipe data. To make one file containing
+photos as well, run this against the source collection directory:
+
+```sh
+uv run --locked przepisnik --data-dir data/respo export-db data/respo-do-importu.db
+```
+
+Upload the resulting file through the same **Importuj** button. Include at most
+5,000 recipes and 64 MB per file, with up to 8 MB per photo. The export only writes
+to a new destination file.
+
 ## Hosting and safety
 
 The server listens on loopback by default. LAN access requires an explicit listener

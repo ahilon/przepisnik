@@ -14,11 +14,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.metadata import version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from przepisnik.core.combined import COMBINED_VARIANT, CombinedVariantBuilder
 from przepisnik.core.database import DATABASE_NAME, SqliteStore
@@ -30,6 +31,14 @@ from przepisnik.core.models import (
     Source,
     VariantKind,
     slugify,
+)
+from przepisnik.core.recipe_exchange import (
+    MAX_EXCHANGE_BYTES,
+    MAX_EXCHANGE_RECIPES,
+    MAX_IMAGE_BYTES,
+    ExchangeFileError,
+    RecipeExchange,
+    raster_image,
 )
 from przepisnik.core.recipes import RecipeFilters, select_recipes
 from przepisnik.core.shared_variants import (
@@ -64,9 +73,21 @@ STATIC_DIR = Path(__file__).parent / "static"
 PAGE_SIZE = 24
 MAX_PAGE = 100_000
 MAX_BODY_BYTES = 12_000_000
-MAX_IMAGE_BYTES = 8_000_000
+IMPORT_PREVIEW_PATH = "/api/recipe-import/preview"
+IMPORT_SAVE_PATH = "/api/recipe-import/save"
+IMPORT_SELECTION_BYTES = 64_000
+IMPORT_READ_CHUNK = 128 * 1024
 NUTRITION_ESTIMATE_PATH = "/api/nutrition/estimate"
 LEGACY_NUTRITION_API_KEY_ENV = "api_key"
+
+
+class ImportSelection(BaseModel):
+    """Selection and revision sent before the SQLite bytes when saving an import."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+    selected: list[int] = Field(min_length=1, max_length=MAX_EXCHANGE_RECIPES)
 
 
 class RecipeServer(ThreadingHTTPServer):
@@ -126,6 +147,7 @@ class RecipeHandler(BaseHTTPRequestHandler):
             "/": "index.html",
             "/app.css": "app.css",
             "/app.js": "app.js",
+            "/recipe-import.js": "recipe-import.js",
             "/shopping.js": "shopping.js",
             "/chef.js": "chef.js",
         }
@@ -192,7 +214,7 @@ class RecipeHandler(BaseHTTPRequestHandler):
         self._json({"error": "Nie znaleziono przepisu lub pliku."}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
-        """Validate and dispatch same-origin JSON requests.
+        """Validate the origin and dispatch JSON requests or a recipe upload.
 
         Returns:
             None: Writes a success response or an appropriate validation error.
@@ -205,11 +227,26 @@ class RecipeHandler(BaseHTTPRequestHandler):
         ):
             self._json({"error": "Niedozwolone źródło zapisu."}, HTTPStatus.FORBIDDEN)
             return
+        path = urlsplit(self.path).path
+        if path in {IMPORT_PREVIEW_PATH, IMPORT_SAVE_PATH}:
+            self._import_recipes(saving=path == IMPORT_SAVE_PATH)
+        else:
+            self._post_json(path)
+        return None
+
+    def _post_json(self, path: str) -> None:
+        """Validate and dispatch a JSON request after the origin check.
+
+        Args:
+            path: Application-relative route for the request.
+
+        Returns:
+            None: Writes the JSON result or an error response.
+        """
         if self.headers.get_content_type() != "application/json":
             self._json({"error": "Wymagany format JSON."}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
             return
         try:
-            path = urlsplit(self.path).path
             estimating = path == NUTRITION_ESTIMATE_PATH
             length = int(self.headers.get("Content-Length", "0"))
             if path.startswith("/api/chef/") and length > MAX_AI_BODY:
@@ -249,13 +286,13 @@ class RecipeHandler(BaseHTTPRequestHandler):
                 HTTPStatus.CONFLICT,
             )
         except (ValueError, KeyError, TypeError):
-            if urlsplit(self.path).path.startswith("/api/chef/"):
+            if path.startswith("/api/chef/"):
                 self._json(
                     {"error": "Sprawdź treść zamówienia, zadanie i liczbę porcji."},
                     HTTPStatus.BAD_REQUEST,
                 )
                 return None
-            if urlsplit(self.path).path == "/api/shopping-list":
+            if path == "/api/shopping-list":
                 self._json(
                     {"error": "Sprawdź nazwy produktów, ilości i jednostki na liście."},
                     HTTPStatus.BAD_REQUEST,
@@ -271,6 +308,87 @@ class RecipeHandler(BaseHTTPRequestHandler):
                 {"error": "Nie udało się zapisać przepisu. Spróbuj ponownie."},
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
+
+    def _import_recipes(self, *, saving: bool) -> None:
+        """Preview an uploaded database or save its confirmed selection.
+
+        Args:
+            saving: Whether the binary body starts with a newline-terminated selection.
+
+        Returns:
+            None: Writes the preview, saved recipes or an import error.
+        """
+        if self.headers.get_content_type() != "application/octet-stream":
+            self._json({"error": "Wybierz plik SQLite."}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            limit = MAX_EXCHANGE_BYTES + (IMPORT_SELECTION_BYTES if saving else 0)
+            if not 0 < length <= limit:
+                self._json(
+                    {"error": "Wybierz plik SQLite o rozmiarze do 64 MB."},
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                )
+                return None
+            with TemporaryDirectory(prefix="przepisnik-import-") as directory:
+                path = Path(directory) / DATABASE_NAME
+                selection = self._receive_import(path, length, saving=saving)
+                exchange = RecipeExchange(path)
+                if selection is None:
+                    with SqliteStore(self._data_dir, read_only=True) as store, store.transaction():
+                        preview = exchange.preview(store)
+                    self._json(preview)
+                else:
+                    self._save_import(exchange, selection)
+        except ExchangeFileError as exc:
+            self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except ValueError:
+            self._json({"error": "Nieprawidłowe zgłoszenie importu."}, HTTPStatus.BAD_REQUEST)
+        except (StoreError, sqlite3.Error, OSError):
+            logger.exception("Recipe database import failed")
+            self._json(
+                {"error": "Nie udało się ukończyć importu. Spróbuj ponownie."},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+        return None
+
+    def _receive_import(self, path: Path, length: int, *, saving: bool) -> ImportSelection | None:
+        """Stream a bounded SQLite upload to a private temporary file."""
+        selection = None
+        if saving:
+            header = self.rfile.readline(min(length, IMPORT_SELECTION_BYTES))
+            if not header.endswith(b"\n"):
+                raise ValueError("Missing import selection")
+            selection = ImportSelection.model_validate_json(header)
+            length -= len(header)
+        if not 0 < length <= MAX_EXCHANGE_BYTES:
+            raise ExchangeFileError("Wybierz plik SQLite o rozmiarze do 64 MB.")
+        with path.open("wb") as target:
+            while length:
+                chunk = self.rfile.read(min(length, IMPORT_READ_CHUNK))
+                if not chunk:
+                    raise ExchangeFileError("Przesłany plik jest niekompletny.")
+                target.write(chunk)
+                length -= len(chunk)
+        return selection
+
+    def _save_import(self, exchange: RecipeExchange, selection: ImportSelection) -> None:
+        """Recheck the preview under the write lock and append the selected recipes."""
+        with SqliteStore(self._data_dir) as store, store.transaction():
+            preview = exchange.preview(store)
+            matches = preview["revision"] == selection.revision
+            saved = exchange.save(store, selection.selected) if matches else []
+        if not matches:
+            self._json(
+                {
+                    **preview,
+                    "error": "Kolekcja lub plik się zmieniły. Sprawdź zaznaczenie ponownie.",
+                },
+                HTTPStatus.CONFLICT,
+            )
+            return None
+        self._json({"recipes": saved}, HTTPStatus.CREATED)
+        return None
 
     def _write_payload(self, payload: dict[str, object]) -> None:
         """Dispatch validated JSON to the requested operation.
@@ -541,20 +659,10 @@ def _uploaded_image(value: object) -> ImageData | None:
         return None
     if not isinstance(value, str):
         raise ValueError("Invalid image")
-    content = base64.b64decode(value, validate=True)
-    if not content or len(content) > MAX_IMAGE_BYTES:
-        raise ValueError("Image exceeds 8 MB")
-    if content.startswith(b"\x89PNG\r\n\x1a\n"):
-        extension = "png"
-    elif content.startswith(b"\xff\xd8\xff"):
-        extension = "jpg"
-    elif content[:6] in {b"GIF87a", b"GIF89a"}:
-        extension = "gif"
-    elif content[:4] == b"RIFF" and content[8:12] == b"WEBP":
-        extension = "webp"
-    else:
+    image = raster_image(base64.b64decode(value, validate=True), max_bytes=MAX_IMAGE_BYTES)
+    if image.extension == "bmp":
         raise ValueError("Unsupported raster image")
-    return ImageData(content=content, extension=extension)
+    return image
 
 
 def _image_url(recipe: Recipe) -> str:
