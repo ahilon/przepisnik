@@ -379,28 +379,6 @@ function renderIngredientList(list, ingredients, factor) {
     list.append(element("li", "", ingredientText(ingredient, factor)));
   });
 }
-function sourceBlock(source) {
-  if (!source) return null;
-  const block = element("p", "source");
-  if (source.url) {
-    try {
-      const url = new URL(source.url);
-      if (["https:", "http:"].includes(url.protocol)) {
-        const link = element("a", "", "Otwórz źródło przepisu ↗");
-        link.href = url.href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        block.append(link);
-      }
-    } catch {
-      /* Malformed source URLs are displayed as plain text below. */
-    }
-  }
-  if (!block.childNodes.length)
-    block.textContent = `Źródło: ${source.parser === "respo" ? "Respo · " : ""}${source.file || source.url || source.parser}`;
-  if (source.page) block.append(document.createTextNode(` · strona ${source.page}`));
-  return block;
-}
 function displayedVariant(recipe, kind) {
   return kind === COMBINED_VARIANT ? recipe.combined_variant : recipe.variants[kind];
 }
@@ -692,16 +670,6 @@ function renderDetail() {
     tagEditor("detail-tags", recipe.user.tags, (values) => saveRecipeTags(recipe.id, values)),
   );
   inner.append(tags);
-  const sources =
-    selectedVariant === COMBINED_VARIANT
-      ? [recipe.variants.female.source, recipe.variants.male.source]
-      : selectedVariant === "family"
-        ? recipe.shared_sources || [variant.source]
-        : [variant.source];
-  for (const value of sources) {
-    const source = sourceBlock(value);
-    if (source) inner.append(source);
-  }
   content.append(inner);
 }
 async function openRecipe(id) {
@@ -758,12 +726,12 @@ $("#empty-reset").addEventListener("click", resetFilters);
 $("#previous").addEventListener("click", () => {
   state.page--;
   loadRecipes();
-  $("#main").scrollIntoView({ behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: "smooth" });
 });
 $("#next").addEventListener("click", () => {
   state.page++;
   loadRecipes();
-  $("#main").scrollIntoView({ behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: "smooth" });
 });
 $("#close-detail").addEventListener("click", () => $("#detail").close());
 $("#detail").addEventListener("close", () => {

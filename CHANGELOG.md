@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.17.2] - Unreleased
+
+- Hide source information in recipe details, including filenames and links.
+- Keep recipe creation, import and shopping controls visible while scrolling.
+
 ## [1.17.1] - Unreleased
 
 - Show full recipe photos in the collection and center them with side margins
