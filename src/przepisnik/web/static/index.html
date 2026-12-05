@@ -14,6 +14,13 @@
   </head>
   <body>
     <div class="layout">
+      <header class="topbar">
+        <button id="add-recipe" class="primary" type="button">+ Dodaj przepis</button>
+        <button id="open-recipe-import" class="secondary" type="button">Importuj</button>
+        <button id="open-shopping" class="shopping-launch" type="button"
+          >Lista zakupów <span id="shopping-count" class="count">0</span></button
+        >
+      </header>
       <aside class="sidebar" aria-label="Filtry przepisów">
         <a class="brand" href="/" aria-label="Przepiśnik — strona główna"
           ><span class="brand-icon" aria-hidden="true">P.</span>przepiśnik</a
@@ -63,16 +70,6 @@
         </form>
       </aside>
       <main id="main">
-        <header class="topbar"
-          ><span class="topbar-title">Przepisy</span
-          ><button id="open-shopping" class="shopping-launch" type="button"
-            >Lista zakupów <span id="shopping-count" class="count">0</span></button
-          ></header
-        >
-        <div class="recipe-actions">
-          <button id="add-recipe" class="primary" type="button">+ Dodaj przepis</button>
-          <button id="open-recipe-import" class="secondary" type="button">Importuj</button>
-        </div>
         <section class="intro">
           <p class="eyebrow">CODZIENNE GOTOWANIE, PO SWOJEMU</p>
           <h1>Na co masz dziś ochotę?</h1>

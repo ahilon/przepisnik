@@ -23,12 +23,6 @@
     flex: 1 1 calc(50% - 4px);
   }
 }
-.topbar .topbar-title {
-  font-size: 14px;
-  letter-spacing: 0;
-  font-weight: 600;
-  color: var(--ink);
-}
 .shopping-launch {
   display: flex;
   align-items: center;
@@ -302,10 +296,15 @@ a {
 }
 .layout {
   display: grid;
+  grid-template-areas:
+    "sidebar header"
+    "sidebar main";
   grid-template-columns: 258px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
   min-height: 100vh;
 }
 .sidebar {
+  grid-area: sidebar;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -422,20 +421,32 @@ select {
   border-radius: 50%;
   margin-right: 4px;
 }
-main {
+main,
+.topbar {
   max-width: 1530px;
   width: 100%;
-  padding: 0 48px;
+  padding-inline: 48px;
+}
+main {
+  grid-area: main;
 }
 .topbar {
-  height: 84px;
+  grid-area: header;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 84px;
+  padding-block: 8px;
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  font-size: 9px;
-  letter-spacing: 1.5px;
-  color: var(--muted);
+  gap: 8px;
+}
+.topbar .primary {
+  margin-top: 0;
 }
 .local-badge {
   letter-spacing: 0;
@@ -836,14 +847,6 @@ dialog::backdrop {
   line-height: 1.8;
   white-space: pre-wrap;
 }
-.source {
-  font-size: 11px;
-  line-height: 1.8;
-  color: var(--muted);
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
-  overflow-wrap: anywhere;
-}
 .loading {
   text-align: center;
   color: var(--muted);
@@ -856,8 +859,9 @@ dialog::backdrop {
   }
 }
 @media (max-width: 1100px) {
-  main {
-    padding: 0 28px;
+  main,
+  .topbar {
+    padding-inline: 28px;
   }
   .recipe-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -925,12 +929,17 @@ dialog::backdrop {
     float: none;
     margin-left: 5px;
   }
-  main {
-    padding: 0 20px;
+  main,
+  .topbar {
+    padding-inline: 20px;
   }
   .topbar {
-    height: 55px;
-    font-size: 8px;
+    min-height: 55px;
+  }
+  .topbar .primary,
+  .topbar .secondary {
+    font-size: 11px;
+    padding: 9px 12px;
   }
   .intro {
     padding: 30px 0 22px;
@@ -1667,7 +1676,6 @@ body:has(#detail[open]) {
     display: none;
   }
 }
-.recipe-actions,
 .recipe-import-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1675,7 +1683,6 @@ body:has(#detail[open]) {
   gap: 8px;
   margin-top: 15px;
 }
-.recipe-actions .primary,
 .recipe-import-actions .primary {
   margin-top: 0;
 }

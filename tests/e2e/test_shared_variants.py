@@ -42,9 +42,12 @@ def test_manual_merge_persists_one_unscaled_shared_variant(
     """
     page = merge_page
     app = ApplicationActions(page)
+    detail = page.locator("#detail")
     notice = page.locator(".variant-merge-notice")
     expect(notice).to_contain_text("Warianty kobiety i mężczyzny są identyczne")
     expect(notice.get_by_role("button", name="Złącz", exact=True)).to_be_visible()
+    expect(detail).not_to_contain_text("female-demo.txt")
+    expect(detail).not_to_contain_text("male-demo.txt")
     with SqliteStore(recipe_data, read_only=True) as store:
         assert store.get(shared_recipe.id) == shared_recipe
     app.merge_variants()
@@ -56,7 +59,8 @@ def test_manual_merge_persists_one_unscaled_shared_variant(
     page.reload()
     app.open_recipe(shared_recipe.title)
     expect(page.locator(".variant-tabs button")).to_have_count(1)
-    expect(page.locator(".source")).to_contain_text(["female-demo.txt", "male-demo.txt"])
+    expect(detail).not_to_contain_text("female-demo.txt")
+    expect(detail).not_to_contain_text("male-demo.txt")
     with SqliteStore(recipe_data, read_only=True) as store:
         saved = store.get(shared_recipe.id)
         assert saved is not None
