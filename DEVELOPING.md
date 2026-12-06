@@ -253,6 +253,22 @@ than adding them to an ignore list. A clean scan covers supported patterns and
 the scanned refs/files, not a complete privacy audit or proof that every IP,
 email, password or binary attachment is safe.
 
+### Python dependency audit
+
+The `Dependency audit` workflow checks locked application and development
+dependencies for known vulnerabilities on PRs and on pushes to `main`. Findings
+fail the job. The audit is an informational check for merge decisions.
+
+Run the same audit locally with:
+
+```text
+uv run --locked pip-audit --local --skip-editable
+```
+
+The report lists each affected package, its installed version, advisory IDs and
+available fix versions. Review findings and update the affected dependency and
+lockfile as appropriate.
+
 ### Claude Code
 
 `CLAUDE.md` imports the shared `AGENTS.md`. Tracked entry points in

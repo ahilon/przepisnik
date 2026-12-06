@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.17.3] - Unreleased
+
+- Audit locked Python dependencies for known vulnerabilities on pull requests
+  and pushes to main.
+
 ## [1.17.2] - Unreleased
 
 - Hide source information in recipe details, including filenames and links.
