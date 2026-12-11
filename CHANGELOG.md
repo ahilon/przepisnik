@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.18.0] - Unreleased
+
+- Link a reusable recipe such as dough to another recipe variant. Show current
+  source ingredients and steps, scale portions, and include ingredients in the
+  shopping list. SQLite exports preserve links between imported recipes.
+- Choose `kostka` as a standard unit for ingredients and shopping items.
+
 ## [1.17.3] - Unreleased
 
 - Audit locked Python dependencies for known vulnerabilities on pull requests

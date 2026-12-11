@@ -7,6 +7,7 @@ stable IDs, title lookup, sources and consumed source content independently of e
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
+from przepisnik.core.components import RecipeComponentError, RecipeComponents
 from przepisnik.core.models import ImportedSource, Recipe, VariantKind, slugify, utc_now
 from przepisnik.core.schema import initialize_schema
 from przepisnik.errors import StoreError
@@ -105,17 +107,61 @@ class SqliteStore:
         )
         return sorted((self._recipe(row[0]) for row in rows), key=lambda recipe: recipe.version)
 
+    def component_users(self, recipe_id: str, kinds: set[VariantKind]) -> list[str]:
+        """Find recipes that use any of the specified source variants.
+
+        Args:
+            recipe_id: Identity of the source recipe.
+            kinds: Source variants to look for.
+
+        Returns:
+            list[str]: Titles of recipes using those variants.
+        """
+        if not kinds:
+            return []
+        rows = self._connection.execute(
+            "SELECT DISTINCT recipe.id, json_extract(recipe.payload, '$.title') "
+            "FROM recipes AS recipe, json_each(recipe.payload, '$.variants') AS variant, "
+            "json_each(variant.value, '$.components') AS component "
+            "WHERE json_extract(component.value, '$.recipe_id') = ? "
+            "AND json_extract(component.value, '$.variant') IN (SELECT value FROM json_each(?)) "
+            "ORDER BY recipe.id",
+            (recipe_id, json.dumps(sorted(kinds))),
+        )
+        return [title for _, title in rows]
+
     def save(self, recipe: Recipe, image: ImageData | None = None) -> Recipe:
-        """Save changed validated content, preserving timestamps for unchanged recipes."""
+        """Save changed content without breaking live component references.
+
+        Args:
+            recipe: Complete proposed recipe, written in the caller's transaction.
+            image: Optional replacement photo.
+
+        Returns:
+            Recipe: Saved recipe with current timestamps.
+
+        Raises:
+            RecipeComponentError: If a link is invalid or a removed variant is in use.
+        """
         current = self.get(recipe.id)
         changes: dict[str, object] = {
             "created_at": current.created_at if current else recipe.created_at,
         }
-        if image is not None:
-            changes["image"] = self._save_image(
-                recipe.id, image, current.image if current else None
-            )
         validated = Recipe.model_validate({**recipe.model_dump(), **changes})
+        if current:
+            users = self.component_users(recipe.id, current.variants.keys() - validated.variants)
+            if users:
+                raise RecipeComponentError(
+                    f"Najpierw odepnij ten wariant od przepisów: {', '.join(users)}."
+                )
+        if any(variant.components for variant in validated.variants.values()):
+            components = RecipeComponents(self.get)
+            components.ordered_recipes([validated])
+            for variant in validated.variants.values():
+                components.resolve(variant.components)
+        if image is not None:
+            filename = self._save_image(recipe.id, image, current.image if current else None)
+            validated = validated.model_copy(update={"image": filename})
         timestamps = {"created_at", "updated_at"}
         if current and validated.model_dump(exclude=timestamps) == current.model_dump(
             exclude=timestamps

@@ -3,7 +3,14 @@
 from math import isfinite
 from typing import Final
 
-from przepisnik.core.models import Ingredient, Nutrition, Recipe, Variant, VariantKind
+from przepisnik.core.models import (
+    Ingredient,
+    Nutrition,
+    Recipe,
+    RecipeComponent,
+    Variant,
+    VariantKind,
+)
 
 COMBINED_VARIANT: Final = "combined"
 COMBINED_SERVINGS: Final = 2
@@ -43,7 +50,8 @@ class CombinedVariantBuilder:
         male_products = self._index(male.ingredients)
         if female_products is None or male_products is None:
             return None
-        if female_products.keys() != male_products.keys():
+        components = self._components(female, male)
+        if components is None or female_products.keys() != male_products.keys():
             return None
         servings = (female.servings, male.servings)
         ingredients: list[Ingredient] = []
@@ -56,12 +64,36 @@ class CombinedVariantBuilder:
         return Variant(
             servings=COMBINED_SERVINGS,
             ingredients=ingredients,
+            components=components,
             steps=female_steps.copy(),
             nutrition=nutrition,
             nutrition_estimated=(
                 nutrition is not None and (female.nutrition_estimated or male.nutrition_estimated)
             ),
         )
+
+    @staticmethod
+    def _components(female: Variant, male: Variant) -> list[RecipeComponent] | None:
+        """Sum one serving worth of links from each compatible variant.
+
+        Args:
+            female: Original female variant.
+            male: Original male variant.
+
+        Returns:
+            list[RecipeComponent] | None: Combined links, or None for incompatible sources.
+        """
+        male_links = {(link.recipe_id, link.variant): link.portions for link in male.components}
+        if {(link.recipe_id, link.variant) for link in female.components} != male_links.keys():
+            return None
+        combined = []
+        for link in female.components:
+            male_portions = male_links[link.recipe_id, link.variant]
+            portions = link.portions / female.servings + male_portions / male.servings
+            if not isfinite(portions) or portions <= 0:
+                return None
+            combined.append(link.model_copy(update={"portions": portions}))
+        return combined
 
     @staticmethod
     def _text(value: str) -> str:

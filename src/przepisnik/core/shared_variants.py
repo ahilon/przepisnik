@@ -82,6 +82,8 @@ class SharedVariantMerger:
             left.servings == right.servings
             and left.nutrition == right.nutrition
             and recipe.steps_for(first) == recipe.steps_for(second)
+            and {(link.recipe_id, link.variant): link.portions for link in left.components}
+            == {(link.recipe_id, link.variant): link.portions for link in right.components}
             and self._ingredients(left) == self._ingredients(right)
         )
 
