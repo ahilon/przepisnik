@@ -157,6 +157,22 @@ class VariantData(_Model):
     ingredients: list[Ingredient] = Field(min_length=1)
 
 
+class RecipeComponent(_Model):
+    """Portions of a stored recipe variant used in the whole consuming variant."""
+
+    recipe_id: str = Field(pattern=RECIPE_ID_PATTERN)
+    variant: VariantKind
+    portions: float = Field(gt=0)
+
+
+class ResolvedComponent(RecipeComponent):
+    """Source title, scaled ingredients and original steps for a live link."""
+
+    title: str
+    ingredients: list[Ingredient]
+    steps: list[str]
+
+
 class Variant(VariantData):
     """Stored recipe variant with its provenance."""
 
@@ -167,6 +183,27 @@ class Variant(VariantData):
     )
     source: Source | None = None
     nutrition_estimated: bool = False
+    ingredients: list[Ingredient] = Field()
+    components: list[RecipeComponent] = Field(
+        default_factory=list, exclude_if=lambda components: not components
+    )
+
+    @model_validator(mode="after")
+    def validate_ingredients(self) -> Variant:
+        """Require at least one ingredient or link, with unique component targets.
+
+        Returns:
+            Variant: The validated variant.
+
+        Raises:
+            ValueError: If the variant is empty or links the same variant twice.
+        """
+        if not self.ingredients and not self.components:
+            raise ValueError("A variant requires ingredients or recipe components")
+        targets = {(link.recipe_id, link.variant) for link in self.components}
+        if len(targets) != len(self.components):
+            raise ValueError("A recipe variant can be linked only once")
+        return self
 
 
 class RecipeDraft(_Model):

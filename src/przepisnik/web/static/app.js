@@ -353,16 +353,16 @@ function resetFilters() {
 function number(value) {
   return new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 }).format(value);
 }
+function ingredientQuantity(value) {
+  return value > 0 && value < 0.001
+    ? "< 0,001"
+    : new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 }).format(value);
+}
 function ingredientText(ingredient, factor = 1) {
   const hasQuantity = ingredient.amount != null || ingredient.metric_amount != null;
   if (ingredient.raw && (factor === 1 || !hasQuantity)) return ingredient.raw;
   const parts = [ingredient.name];
-  const quantity = (value) => {
-    const scaled = value * factor;
-    return scaled > 0 && scaled < 0.001
-      ? "< 0,001"
-      : new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 3 }).format(scaled);
-  };
+  const quantity = (value) => ingredientQuantity(value * factor);
   if (ingredient.amount != null)
     parts.push(`${quantity(ingredient.amount)} ${ingredient.unit || ""}`.trim());
   if (ingredient.metric_amount != null)
@@ -381,6 +381,35 @@ function renderIngredientList(list, ingredients, factor) {
 }
 function displayedVariant(recipe, kind) {
   return kind === COMBINED_VARIANT ? recipe.combined_variant : recipe.variants[kind];
+}
+function variantIngredients(recipe, kind) {
+  return [
+    ...displayedVariant(recipe, kind).ingredients,
+    ...(recipe.resolved_components?.[kind] || []).flatMap((component) => component.ingredients),
+  ];
+}
+function componentPreview(parent, component) {
+  const section = element("section", "component-preview");
+  const title = element("h4", "", component.title);
+  const portions = element("p", "detail-hint");
+  const list = element("ul", "ingredients");
+  const steps = element("ol", "steps");
+  for (const step of component.steps) steps.append(element("li", "", step));
+  const open = element("button", "link-button", "Otwórz przepis");
+  open.type = "button";
+  open.setAttribute(
+    "aria-label",
+    `Otwórz przepis: ${component.title} · ${labels[component.variant]}`,
+  );
+  open.addEventListener("click", () => openRecipe(component.recipe_id, component.variant));
+  section.append(title, portions);
+  if (component.ingredients.length) section.append(list);
+  section.append(steps, open);
+  parent.append(section);
+  return (factor) => {
+    portions.textContent = `${labels[component.variant]} · Liczba porcji: ${ingredientQuantity(component.portions * factor)}`;
+    renderIngredientList(list, component.ingredients, factor);
+  };
 }
 function variantMergeNotice(recipe) {
   const notice = element("section", "variant-merge-notice");
@@ -427,6 +456,7 @@ function renderDetail() {
   const servings = Math.min(displayedServings ?? variant.servings, 20);
   displayedServings = servings;
   const factor = servings / variant.servings;
+  const components = recipe.resolved_components?.[selectedVariant] || [];
   const content = $("#detail-content");
   content.replaceChildren();
   if (recipe.image_url) {
@@ -446,6 +476,7 @@ function renderDetail() {
   inner.append(badges(recipe.effective_meal_types, recipe.effective_dish_types));
   const title = element("h2", "", recipe.title);
   title.id = "detail-title";
+  title.tabIndex = -1;
   inner.append(title);
   const edit = element("button", "primary", "Edytuj przepis");
   edit.type = "button";
@@ -566,7 +597,11 @@ function renderDetail() {
     const value = Number(portionInput.value);
     const ratio = value / variant.servings;
     const amounts = [
-      ...variant.ingredients.flatMap((ingredient) => [ingredient.amount, ingredient.metric_amount]),
+      ...variantIngredients(recipe, selectedVariant).flatMap((ingredient) => [
+        ingredient.amount,
+        ingredient.metric_amount,
+      ]),
+      ...components.map((component) => component.portions),
       ...Object.values(variant.nutrition || {}),
     ];
     if (
@@ -587,6 +622,7 @@ function renderDetail() {
     portionInput.removeAttribute("aria-invalid");
     servingSummary.textContent = servingDescription(value);
     renderIngredientList(list, variant.ingredients, ratio);
+    for (const update of updateComponents) update(ratio);
     inner.querySelectorAll(".nutrition strong").forEach((item, index) => {
       item.textContent = number(variant.nutrition[NUTRITION_FIELDS[index][0]] * ratio);
     });
@@ -636,10 +672,18 @@ function renderDetail() {
   } else inner.append(element("p", "detail-hint", "Brak wartości odżywczych."));
   const columns = element("div", "detail-columns");
   const ingredients = element("section");
-  ingredients.append(element("h3", "", "Składniki"));
   const list = element("ul", "ingredients");
   renderIngredientList(list, variant.ingredients, factor);
-  ingredients.append(list);
+  if (variant.ingredients.length) ingredients.append(element("h3", "", "Składniki"), list);
+  const updateComponents = [];
+  if (components.length) {
+    ingredients.append(element("h3", "", "Podpięte przepisy"));
+    for (const component of components) {
+      const update = componentPreview(ingredients, component);
+      update(factor);
+      updateComponents.push(update);
+    }
+  }
   const preparation = element("section");
   preparation.append(element("h3", "", "Przygotowanie"));
   const steps = element("ol", "steps");
@@ -672,7 +716,7 @@ function renderDetail() {
   inner.append(tags);
   content.append(inner);
 }
-async function openRecipe(id) {
+async function openRecipe(id, kind = null) {
   detailRequest?.abort();
   const controller = new AbortController();
   detailRequest = controller;
@@ -685,12 +729,13 @@ async function openRecipe(id) {
     const recipe = await request(`/api/recipes/${encodeURIComponent(id)}`, controller.signal);
     if (controller.signal.aborted || !dialog.open) return;
     detailRecipe = recipe;
-    const preferred = $("#variant").value;
+    const preferred = kind ?? $("#variant").value;
     selectedVariant = displayedVariant(recipe, preferred)
       ? preferred
       : Object.keys(recipe.variants)[0];
     displayedServings = displayedVariant(recipe, selectedVariant).servings;
     renderDetail();
+    if (kind) $("#detail-title").focus();
   } catch (error) {
     if (!controller.signal.aborted && dialog.open)
       content.replaceChildren(element("p", "error", error.message));
@@ -800,7 +845,18 @@ function editorField(parent, id, title, value = "", type = "text") {
   return input;
 }
 function unitField(parent, id, { value = "", required = true, maxLength } = {}) {
-  const presets = ["g", "kg", "ml", "l", "szt.", "szklanka", "łyżka", "łyżeczka", "szczypta"];
+  const presets = [
+    "g",
+    "kg",
+    "ml",
+    "l",
+    "szt.",
+    "kostka",
+    "szklanka",
+    "łyżka",
+    "łyżeczka",
+    "szczypta",
+  ];
   const label = element("label", "", "Jednostka");
   label.htmlFor = id;
   const select = element("select", "unit-select");
@@ -862,7 +918,7 @@ function rowButton(title, action) {
   button.addEventListener("click", action);
   return button;
 }
-function ingredientFields(parent, kind, ingredients, allowLegacyUnitless) {
+function ingredientFields(parent, kind, ingredients, allowLegacyUnitless, hasComponents) {
   parent.append(element("h3", "", "Składniki"));
   const list = element("div", "ingredient-editor");
   parent.append(list);
@@ -883,15 +939,18 @@ function ingredientFields(parent, kind, ingredients, allowLegacyUnitless) {
       required: !allowLegacyUnitless || !ingredient.name || Boolean(ingredient.unit),
     });
     const remove = rowButton("×", () => {
-      if (list.children.length > 1) row.remove();
-      else {
+      if (list.children.length === 1 && !parent.querySelector(".component-row")) {
         name.value = "";
         amount.value = "";
         row.unitField.clear();
         row.originalIngredient = {};
         row.querySelector(".ingredient-context")?.remove();
         name.focus();
+        return;
       }
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (next?.querySelector('[data-field="name"]') || addButton).focus();
     });
     remove.className = "remove-ingredient";
     remove.title = "Usuń składnik";
@@ -908,8 +967,9 @@ function ingredientFields(parent, kind, ingredients, allowLegacyUnitless) {
     list.append(row);
     return name;
   }
-  (ingredients.length ? ingredients : [{}]).forEach(add);
-  parent.append(rowButton("+ Dodaj składnik", () => add().focus()));
+  (ingredients.length || hasComponents ? ingredients : [{}]).forEach(add);
+  const addButton = rowButton("+ Dodaj składnik", () => add().focus());
+  parent.append(addButton);
 }
 function readIngredients(fieldset) {
   return [...fieldset.querySelectorAll(".ingredient-row")].map((row) => {
@@ -927,6 +987,132 @@ function readIngredients(fieldset) {
     const metric =
       quantityChanged || amount != null ? { metric_amount: null, metric_unit: null } : {};
     return { ...original, ...metric, name, amount, unit, raw: null };
+  });
+}
+function componentFields(fieldset, kind, components, recipe) {
+  const list = element("div", "component-editor");
+  const picker = element("div", "component-picker");
+  picker.hidden = true;
+  const id = `${kind}-component`;
+  const search = editorField(picker, `${id}-search`, "Szukaj przepisu", "", "search");
+  const label = element("label", "", "Przepis i wariant");
+  label.htmlFor = `${id}-select`;
+  const select = element("select");
+  select.id = label.htmlFor;
+  const status = element("p", "detail-hint");
+  status.setAttribute("role", "status");
+  let catalog = [];
+  let selected = [];
+  const normalize = (text) =>
+    text
+      .toLocaleLowerCase("pl-PL")
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .replaceAll("ł", "l");
+  const refresh = () => {
+    const query = normalize(search.value.trim());
+    const linked = [...list.children].map((row) => row.component);
+    selected = catalog.filter(
+      (item) =>
+        normalize(item.title).includes(query) &&
+        !linked.some((link) => link.recipe_id === item.recipe_id && link.variant === item.variant),
+    );
+    select.replaceChildren(
+      new Option("Wybierz przepis", ""),
+      ...selected.map((item, index) => new Option(item.title, String(index))),
+    );
+    select.disabled = !selected.length;
+    attach.disabled = true;
+    status.textContent = selected.length ? "" : "Brak pasujących przepisów do podpięcia.";
+  };
+  const add = (component, title) => {
+    const row = element("div", "component-row");
+    row.component = component;
+    row.amount = editorField(
+      row,
+      `${id}-${++editorFieldSequence}`,
+      "Liczba porcji na cały wariant",
+      component.portions,
+      "number",
+    );
+    row.amount.required = true;
+    const remove = rowButton("Odepnij przepis", () => {
+      row.remove();
+      if (!picker.hidden) refresh();
+      toggle.focus();
+    });
+    remove.setAttribute("aria-label", `Odepnij przepis: ${title}`);
+    row.prepend(element("strong", "", title));
+    row.append(remove);
+    list.append(row);
+    return row.amount;
+  };
+  const attach = rowButton("Podłącz wybrany przepis", () => {
+    const item = selected[Number(select.value)];
+    if (select.value === "" || !item) return;
+    for (const row of fieldset.querySelectorAll(".ingredient-row")) {
+      if (
+        !row.querySelector('[data-field="name"]').value.trim() &&
+        !row.querySelector('[data-field="amount"]').value &&
+        !row.unitField.value
+      )
+        row.remove();
+    }
+    const { title, recipe_id, variant } = item;
+    const amount = add({ recipe_id, variant, portions: 1 }, title);
+    picker.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    amount.focus();
+  });
+  attach.disabled = true;
+  search.addEventListener("input", refresh);
+  select.addEventListener("change", () => (attach.disabled = select.value === ""));
+  picker.id = `${id}-picker`;
+  picker.append(label, select, status, attach);
+  const toggle = rowButton("+ Podłącz przepis", async () => {
+    picker.hidden = !picker.hidden;
+    toggle.setAttribute("aria-expanded", String(!picker.hidden));
+    if (picker.hidden) return;
+    toggle.disabled = true;
+    search.disabled = select.disabled = attach.disabled = true;
+    status.textContent = "Wczytywanie przepisów…";
+    try {
+      const recipes = await request("/api/recipe-components");
+      catalog = recipes.flatMap((item) =>
+        item.id === recipe?.id
+          ? []
+          : item.variants.map((variant) => ({
+              recipe_id: item.id,
+              variant,
+              title: `${item.title}${item.version > 1 ? ` (${item.version})` : ""} · ${labels[variant]}${item.hidden ? " · Ukryty" : ""}`,
+            })),
+      );
+      refresh();
+      search.disabled = false;
+      search.focus();
+    } catch (failure) {
+      status.textContent = failure.message;
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+  toggle.setAttribute("aria-controls", picker.id);
+  toggle.setAttribute("aria-expanded", "false");
+  const resolved = Object.values(recipe?.resolved_components || {}).flat();
+  for (const link of components) {
+    const source = resolved.find(
+      (item) => item.recipe_id === link.recipe_id && item.variant === link.variant,
+    );
+    add(link, `${source?.title || link.recipe_id} · ${labels[link.variant]}`);
+  }
+  fieldset.append(list, toggle, picker);
+}
+function readComponents(fieldset) {
+  return [...fieldset.querySelectorAll(".component-row")].map((row) => {
+    const portions = row.amount.valueAsNumber;
+    if (!Number.isFinite(portions) || portions <= 0)
+      throw new Error("Podaj liczbę porcji podpiętego przepisu większą od zera.");
+    return { ...row.component, portions };
   });
 }
 function stepFields(parent, kind, steps) {
@@ -1041,6 +1227,7 @@ function nutritionEstimateInput(fieldset, servings) {
   return JSON.stringify({
     servings: servings.valueAsNumber,
     ingredients: readIngredients(fieldset),
+    components: readComponents(fieldset),
   });
 }
 function addNutritionEstimateControls(fieldset, servings, available, updateOrigin) {
@@ -1105,7 +1292,15 @@ function variantFields(form, kind, variant, steps, recipe, allowLegacyUnitless =
   servings.required = true;
   servings.min = "1";
   servings.step = "1";
-  ingredientFields(fieldset, kind, variant.ingredients, allowLegacyUnitless);
+  const components = variant.components || [];
+  ingredientFields(
+    fieldset,
+    kind,
+    variant.ingredients,
+    allowLegacyUnitless,
+    Boolean(components.length),
+  );
+  componentFields(fieldset, kind, components, recipe);
   stepFields(fieldset, kind, variant.steps || steps);
   const nutrition = element("div", "editor-nutrition");
   for (const [key, title] of NUTRITION_FIELDS) {
@@ -1141,6 +1336,9 @@ function readVariant(fieldset, recipe) {
   const kind = fieldset.dataset.kind;
   const original = fieldset.originalVariant;
   const ingredients = readIngredients(fieldset);
+  const components = readComponents(fieldset);
+  if (!ingredients.length && !components.length)
+    throw new Error("Dodaj składnik lub podłącz przepis.");
   const values = readNutritionValues(fieldset);
   if (values.some(([, value]) => value !== "") && values.some(([, value]) => value === ""))
     throw new Error("Uzupełnij wszystkie wartości odżywcze lub wyczyść wszystkie cztery pola.");
@@ -1156,6 +1354,7 @@ function readVariant(fieldset, recipe) {
     ...original,
     servings: Number($(`#${kind}-servings`).value),
     ingredients,
+    components,
     nutrition,
     nutrition_estimated: matchesEstimatedNutrition(values, fieldset.estimatedNutrition),
     steps: unchangedSteps ? (original.steps ?? null) : steps,

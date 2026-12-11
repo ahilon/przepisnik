@@ -19,15 +19,17 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from przepisnik.core.combined import COMBINED_VARIANT, CombinedVariantBuilder
+from przepisnik.core.components import RecipeComponentError, RecipeComponents
 from przepisnik.core.database import DATABASE_NAME, SqliteStore
 from przepisnik.core.models import (
     DishType,
     ImageData,
     MealType,
     Recipe,
+    RecipeComponent,
     Source,
     VariantKind,
     slugify,
@@ -79,6 +81,7 @@ IMPORT_SELECTION_BYTES = 64_000
 IMPORT_READ_CHUNK = 128 * 1024
 NUTRITION_ESTIMATE_PATH = "/api/nutrition/estimate"
 LEGACY_NUTRITION_API_KEY_ENV = "api_key"
+_COMPONENT_LIST = TypeAdapter(list[RecipeComponent])
 
 
 class ImportSelection(BaseModel):
@@ -182,28 +185,27 @@ class RecipeHandler(BaseHTTPRequestHandler):
             if path == "/api/recipes":
                 self._list(store, query)
                 return
-            if path.startswith("/api/recipes/"):
-                recipe = store.get(path.removeprefix("/api/recipes/"))
-                if recipe:
-                    combined = CombinedVariantBuilder().build(recipe)
-                    self._json(
+            if path == "/api/recipe-components":
+                self._json(
+                    [
                         {
-                            **recipe.model_dump(mode="json"),
-                            "effective_meal_types": recipe.effective_meal_types,
-                            "effective_dish_types": recipe.effective_dish_types,
-                            "image_url": _image_url(recipe),
-                            "combined_variant": combined.model_dump(mode="json")
-                            if combined
-                            else None,
-                            "can_merge_variants": SharedVariantMerger().can_merge(recipe),
-                            "nutrition_ai_available": self._nutrition_estimator is not None,
-                            "shared_sources": [
-                                source.model_dump(mode="json")
-                                for source in self._shared_sources(store, recipe)
-                            ],
+                            "id": recipe.id,
+                            "title": recipe.title,
+                            "version": recipe.version,
+                            "hidden": recipe.user.hidden,
+                            "variants": list(recipe.variants),
                         }
-                    )
-                    return
+                        for recipe in sorted(store.all(), key=lambda recipe: slugify(recipe.title))
+                    ]
+                )
+                return None
+            if path.startswith("/api/recipes/"):
+                with store.transaction():
+                    recipe = store.get(path.removeprefix("/api/recipes/"))
+                    detail = self._recipe_detail(store, recipe) if recipe else None
+                if detail is not None:
+                    self._json(detail)
+                    return None
             if path.startswith("/images/"):
                 recipe = store.get(path.removeprefix("/images/"))
                 if recipe and recipe.image:
@@ -212,6 +214,47 @@ class RecipeHandler(BaseHTTPRequestHandler):
                         self._file(image)
                         return
         self._json({"error": "Nie znaleziono przepisu lub pliku."}, HTTPStatus.NOT_FOUND)
+        return None
+
+    def _recipe_detail(self, store: SqliteStore, recipe: Recipe) -> dict[str, object]:
+        """Build the recipe detail response from one consistent collection snapshot.
+
+        Args:
+            store: Read transaction used for recipe and component lookups.
+            recipe: Stored recipe requested by the client.
+
+        Returns:
+            dict[str, object]: Stored recipe and display-only data for all visible variants.
+        """
+        combined = CombinedVariantBuilder().build(recipe)
+        variants = {kind.value: variant for kind, variant in recipe.variants.items()}
+        if combined:
+            variants[COMBINED_VARIANT] = combined
+        resolver = RecipeComponents(store.get)
+        resolved = {
+            kind: [
+                component.model_dump(mode="json")
+                for component in resolver.resolve(variant.components)
+            ]
+            for kind, variant in variants.items()
+            if variant.components
+        }
+        can_merge = SharedVariantMerger().can_merge(recipe) and not store.component_users(
+            recipe.id, {VariantKind.FEMALE, VariantKind.MALE}
+        )
+        return {
+            **recipe.model_dump(mode="json"),
+            "effective_meal_types": recipe.effective_meal_types,
+            "effective_dish_types": recipe.effective_dish_types,
+            "image_url": _image_url(recipe),
+            "combined_variant": combined.model_dump(mode="json") if combined else None,
+            "resolved_components": resolved,
+            "can_merge_variants": can_merge,
+            "nutrition_ai_available": self._nutrition_estimator is not None,
+            "shared_sources": [
+                source.model_dump(mode="json") for source in self._shared_sources(store, recipe)
+            ],
+        }
 
     def do_POST(self) -> None:
         """Validate the origin and dispatch JSON requests or a recipe upload.
@@ -285,6 +328,8 @@ class RecipeHandler(BaseHTTPRequestHandler):
                 {"error": "Nie można złączyć wariantów — ich dane się różnią. Odśwież przepis."},
                 HTTPStatus.CONFLICT,
             )
+        except RecipeComponentError as exc:
+            self._json({"error": str(exc)}, HTTPStatus.CONFLICT)
         except (ValueError, KeyError, TypeError):
             if path.startswith("/api/chef/"):
                 self._json(
@@ -484,7 +529,7 @@ class RecipeHandler(BaseHTTPRequestHandler):
         )
 
     def _estimate_nutrition(self, payload: dict[str, object]) -> None:
-        """Return a draft estimate without opening the recipe store.
+        """Return a draft estimate using the editor ingredients and any linked quantities.
 
         Args:
             payload: Ingredient quantities and servings from the editor.
@@ -499,8 +544,20 @@ class RecipeHandler(BaseHTTPRequestHandler):
             )
             return None
         try:
+            links = _COMPONENT_LIST.validate_python(payload.get("components", []))
+            payload = {key: value for key, value in payload.items() if key != "components"}
+            if links:
+                ingredients = payload.get("ingredients")
+                if not isinstance(ingredients, list):
+                    raise ValueError("Expected an ingredient list")
+                with SqliteStore(self._data_dir, read_only=True) as store, store.transaction():
+                    resolved = RecipeComponents(store.get).resolve(links)
+                payload["ingredients"] = [
+                    *ingredients,
+                    *(ingredient for component in resolved for ingredient in component.ingredients),
+                ]
             request = NutritionEstimateRequest.model_validate(payload)
-        except ValidationError:
+        except ValueError:
             self._json(
                 {"error": "Sprawdź składniki, ich ilości i liczbę porcji."},
                 HTTPStatus.BAD_REQUEST,

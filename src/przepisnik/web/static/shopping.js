@@ -164,7 +164,7 @@ async function addRecipeToShopping(recipe, kind, servings) {
   const variant = displayedVariant(recipe, kind);
   const factor = servings / variant.servings;
   await saveShopping((doc) => {
-    for (const ingredient of variant.ingredients) {
+    for (const ingredient of variantIngredients(recipe, kind)) {
       const metric = ingredient.metric_amount != null;
       const base = metric ? ingredient.metric_amount : ingredient.amount;
       const scaled = base == null ? null : base * factor;

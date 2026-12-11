@@ -819,6 +819,19 @@ dialog::backdrop {
   padding-top: 20px;
   border: 0;
 }
+.component-preview {
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.component-preview h4 {
+  margin: 0;
+}
+.component-preview .detail-hint {
+  margin: 4px 0 12px;
+}
 .steps {
   padding-left: 20px;
   margin: 0;
@@ -1088,6 +1101,27 @@ textarea:focus-visible {
 .ingredient-context {
   grid-column: 1/-1;
   margin: 0;
+}
+.component-row,
+.component-picker {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 12px 0;
+  background: var(--white);
+}
+.component-row strong {
+  overflow-wrap: anywhere;
+}
+.component-row .secondary {
+  margin-top: 10px;
+}
+.component-picker select {
+  width: 100%;
+  min-width: 0;
+}
+.component-picker .detail-hint:empty {
+  display: none;
 }
 .step-editor {
   list-style: none;

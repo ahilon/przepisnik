@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from przepisnik.core.components import RecipeComponentError, RecipeComponents
 from przepisnik.core.database import DATABASE_NAME, SqliteStore
 from przepisnik.core.identity import content_fingerprint
 from przepisnik.core.models import ImageData, Recipe, slugify
@@ -145,13 +146,44 @@ class RecipeExchange:
         return {"recipes": rows, "revision": hashlib.sha256(revision_data).hexdigest()}
 
     def save(self, store: SqliteStore, selected: list[int]) -> list[dict[str, str]]:
-        """Append exactly the selected recipes inside the caller's write transaction."""
+        """Append selected recipes and retain links using their newly allocated IDs.
+
+        Args:
+            store: Destination collection inside the caller's write transaction.
+            selected: Source row indexes approved for import.
+
+        Returns:
+            list[dict[str, str]]: New identities and titles in source order.
+
+        Raises:
+            ExchangeFileError: If selected entries have invalid or omitted dependencies.
+        """
         if any(index < 0 or index >= len(self._entries) for index in selected):
             raise ExchangeFileError("Zaznaczenie zawiera nieznany przepis.")
-        saved = []
+        entries = [self._entries[index] for index in sorted(set(selected))]
+        by_id = {entry.recipe.id: entry for entry in entries}
+        missing = {
+            link.recipe_id
+            for entry in entries
+            for variant in entry.recipe.variants.values()
+            for link in variant.components
+            if link.recipe_id not in by_id
+        }
+        if missing:
+            titles = {entry.recipe.id: entry.recipe.title for entry in self._entries}
+            sources = ", ".join(sorted(titles.get(identity, identity) for identity in missing))
+            raise ExchangeFileError(f"Zaznacz także podpięte przepisy: {sources}.")
+        try:
+            ordered = RecipeComponents(lambda _identity: None).ordered_recipes(
+                entry.recipe for entry in entries
+            )
+        except RecipeComponentError as exc:
+            raise ExchangeFileError(str(exc)) from exc
+
+        identities: dict[str, tuple[str, int]] = {}
+        reserved: set[str] = set()
         next_versions: dict[str, int] = {}
-        for index in sorted(set(selected)):
-            entry = self._entries[index]
+        for entry in entries:
             recipe = entry.recipe
             title = slugify(recipe.title)
             if title not in next_versions:
@@ -160,9 +192,26 @@ class RecipeExchange:
             version = next_versions[title]
             base = title or recipe.id
             identity = base if version == 1 else f"{base}-{version}"
-            while store.get(identity) is not None:
+            while identity in reserved or store.get(identity) is not None:
                 version += 1
                 identity = f"{base}-{version}"
+            identities[recipe.id] = (identity, version)
+            reserved.add(identity)
+            next_versions[title] = version + 1
+
+        for recipe in ordered.values():
+            identity, version = identities[recipe.id]
+            variants = {
+                kind: variant.model_copy(
+                    update={
+                        "components": [
+                            link.model_copy(update={"recipe_id": identities[link.recipe_id][0]})
+                            for link in variant.components
+                        ]
+                    }
+                )
+                for kind, variant in recipe.variants.items()
+            }
             copy = recipe.model_copy(
                 update={
                     "id": identity,
@@ -170,12 +219,13 @@ class RecipeExchange:
                     "image": None,
                     "created_at": None,
                     "updated_at": None,
+                    "variants": variants,
                 }
             )
-            store.save(copy, entry.photo)
-            next_versions[title] = version + 1
-            saved.append({"id": identity, "title": copy.title})
-        return saved
+            store.save(copy, by_id[recipe.id].photo)
+        return [
+            {"id": identities[entry.recipe.id][0], "title": entry.recipe.title} for entry in entries
+        ]
 
 
 def export_recipes(data_dir: Path, output: Path) -> int:
