@@ -15,6 +15,7 @@ from przepisnik.core.database import SqliteStore
 from przepisnik.core.models import Ingredient, Recipe, VariantKind
 from przepisnik.core.shared_variants import SHARED_SOURCES_STATE_PREFIX
 from przepisnik.errors import StoreError
+from przepisnik.web.nutrition_ai import nutrition_input_fingerprint
 
 
 class RecipeClient:
@@ -136,6 +137,48 @@ def test_merge_persists_one_unscaled_variant_and_both_sources(
     )
     assert status == HTTPStatus.CONFLICT
     assert (recipe_data / "recipes.sqlite3").read_bytes() == before_retry
+    return None
+
+
+def test_merge_keeps_estimate_basis_and_marks_later_ingredient_edit_stale(
+    api: RecipeClient, recipe_data: Path, shared_recipe: Recipe
+) -> None:
+    """Keep estimate tracking when the merge starts from a manually entered variant."""
+    male = shared_recipe.variants[VariantKind.MALE]
+    basis = nutrition_input_fingerprint(male.servings, male.ingredients)
+    variants = {
+        **shared_recipe.variants,
+        VariantKind.MALE: male.model_copy(
+            update={"nutrition_estimated": True, "nutrition_basis": basis}
+        ),
+    }
+    with SqliteStore(recipe_data) as store, store.transaction():
+        original = store.save(shared_recipe.model_copy(update={"variants": variants}))
+
+    path = f"/api/recipes/{original.id}"
+    status, _ = api.request(
+        "POST",
+        f"{path}/merge-variants",
+        {"updated_at": original.model_dump(mode="json")["updated_at"]},
+    )
+    assert status == HTTPStatus.OK
+    status, detail = api.request("GET", path)
+    assert status == HTTPStatus.OK
+    assert detail["stale_nutrition_variants"] == []
+    saved = cast(dict[str, dict[str, object]], detail["variants"])
+    family = saved["family"]
+    assert family["nutrition_estimated"] is True
+    assert family["nutrition_basis"] == basis
+
+    ingredients = cast(list[dict[str, object]], family["ingredients"])
+    ingredients[0]["amount"] = 150
+    status, _ = api.request(
+        "POST", path, {"recipe": {"variants": saved}, "updated_at": detail["updated_at"]}
+    )
+    assert status == HTTPStatus.OK
+    status, changed = api.request("GET", path)
+    assert status == HTTPStatus.OK
+    assert changed["stale_nutrition_variants"] == ["family"]
     return None
 
 
