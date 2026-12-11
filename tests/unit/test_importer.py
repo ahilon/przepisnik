@@ -14,7 +14,15 @@ from przepisnik.core.importer import (
     SourceRef,
 )
 from przepisnik.core.merge import MergeOutcome
-from przepisnik.core.models import ImageData, MealType, Recipe, UserMetadata, VariantKind
+from przepisnik.core.models import (
+    ImageData,
+    MealType,
+    Recipe,
+    RecipeComponent,
+    UserMetadata,
+    Variant,
+    VariantKind,
+)
 
 FEMALE = VariantKind.FEMALE
 MALE = VariantKind.MALE
@@ -87,6 +95,37 @@ def test_duplicates_within_one_source_are_merged(store: SqliteStore) -> None:
     """Count repeated recipes of one plan once."""
     counts = _run(store, [ExtractedRecipe(draft()), ExtractedRecipe(draft())])
     assert counts == {MergeOutcome.CREATED: 1, MergeOutcome.UNCHANGED: 1}
+
+
+def test_new_import_preserves_renamed_recipe_and_its_links(store: SqliteStore) -> None:
+    """Keep the original recipe and notes when reusing its former title in a new import."""
+    assert _run(store, [ExtractedRecipe(draft())]) == {MergeOutcome.CREATED: 1}
+    original = _stored(store)
+    renamed = persist(
+        store,
+        original.model_copy(update={"title": "Mój ryż", "user": UserMetadata(notes="Domowy")}),
+    )
+    link = RecipeComponent(recipe_id=renamed.id, variant=FEMALE, portions=1)
+    dependent = persist(
+        store,
+        Recipe(
+            id="linked-lunch",
+            title="Obiad z ryżem",
+            steps=["Podaj."],
+            variants={FEMALE: Variant(ingredients=[], components=[link])},
+        ),
+    )
+    items = [ExtractedRecipe(draft(names=["Kasza"]))]
+    assert _run(store, items, options=ImportOptions(dry_run=True)) == {MergeOutcome.CREATED: 1}
+    assert len(store.all()) == 2
+    assert _run(store, items) == {MergeOutcome.CREATED: 1}
+
+    replacement = _stored(store, f"{original.id}-2")
+    assert replacement.title == original.title
+    assert [item.name for item in replacement.variants[FEMALE].ingredients] == ["Kasza"]
+    assert store.get(original.id) == renamed
+    assert store.get(dependent.id) == dependent
+    return None
 
 
 def test_dry_run_writes_nothing(store: SqliteStore) -> None:

@@ -15,9 +15,9 @@ class ShoppingItem(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
     id: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)
-    name: str = Field(min_length=1, max_length=160)
+    name: str = Field(min_length=1)
     amount: NonNegativeFloat | None = None
-    unit: str = Field(default="", max_length=24)
+    unit: str = ""
     checked: bool = False
     source: str = Field(default="", max_length=300)
 

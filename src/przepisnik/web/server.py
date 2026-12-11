@@ -64,6 +64,7 @@ from przepisnik.web.nutrition_ai import (
     NutritionEstimateRequest,
     NutritionEstimator,
     OpenAINutritionEstimator,
+    nutrition_input_fingerprint,
 )
 
 if TYPE_CHECKING:
@@ -82,6 +83,7 @@ IMPORT_READ_CHUNK = 128 * 1024
 NUTRITION_ESTIMATE_PATH = "/api/nutrition/estimate"
 LEGACY_NUTRITION_API_KEY_ENV = "api_key"
 _COMPONENT_LIST = TypeAdapter(list[RecipeComponent])
+_NUTRITION_BASIS_HEADER = "X-Nutrition-Basis"
 
 
 class ImportSelection(BaseModel):
@@ -231,14 +233,36 @@ class RecipeHandler(BaseHTTPRequestHandler):
         if combined:
             variants[COMBINED_VARIANT] = combined
         resolver = RecipeComponents(store.get)
-        resolved = {
-            kind: [
-                component.model_dump(mode="json")
-                for component in resolver.resolve(variant.components)
-            ]
+        linked = {
+            kind: resolver.resolve(variant.components)
             for kind, variant in variants.items()
             if variant.components
         }
+        stale: set[str] = set()
+        for kind, variant in recipe.variants.items():
+            if not variant.nutrition_estimated or variant.nutrition is None:
+                continue
+            ingredients = [
+                *variant.ingredients,
+                *(
+                    ingredient
+                    for component in linked.get(kind.value, [])
+                    for ingredient in component.ingredients
+                ),
+            ]
+            if variant.nutrition_basis is None:
+                if variant.components:
+                    stale.add(kind.value)
+            elif variant.nutrition_basis != nutrition_input_fingerprint(
+                variant.servings, ingredients
+            ):
+                stale.add(kind.value)
+        if (
+            combined
+            and combined.nutrition
+            and stale.intersection({VariantKind.FEMALE.value, VariantKind.MALE.value})
+        ):
+            stale.add(COMBINED_VARIANT)
         can_merge = SharedVariantMerger().can_merge(recipe) and not store.component_users(
             recipe.id, {VariantKind.FEMALE, VariantKind.MALE}
         )
@@ -248,7 +272,11 @@ class RecipeHandler(BaseHTTPRequestHandler):
             "effective_dish_types": recipe.effective_dish_types,
             "image_url": _image_url(recipe),
             "combined_variant": combined.model_dump(mode="json") if combined else None,
-            "resolved_components": resolved,
+            "resolved_components": {
+                kind: [component.model_dump(mode="json") for component in components]
+                for kind, components in linked.items()
+            },
+            "stale_nutrition_variants": sorted(stale),
             "can_merge_variants": can_merge,
             "nutrition_ai_available": self._nutrition_estimator is not None,
             "shared_sources": [
@@ -571,7 +599,8 @@ class RecipeHandler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_GATEWAY,
             )
             return None
-        self._json(nutrition.model_dump(mode="json"))
+        basis = nutrition_input_fingerprint(request.servings, request.ingredients)
+        self._json(nutrition.model_dump(mode="json"), headers={_NUTRITION_BASIS_HEADER: basis})
         return None
 
     def _merge_variants(self, recipe_id: str, payload: dict[str, object]) -> None:
@@ -674,10 +703,30 @@ class RecipeHandler(BaseHTTPRequestHandler):
             }
         )
 
-    def _json(self, payload: object, status: HTTPStatus = HTTPStatus.OK) -> None:
+    def _json(
+        self,
+        payload: object,
+        status: HTTPStatus = HTTPStatus.OK,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        """Send a JSON body and optional endpoint-specific response headers.
+
+        Args:
+            payload: JSON-compatible response body.
+            status: HTTP status for the response.
+            headers: Additional headers supplied by the handler.
+
+        Returns:
+            None: The encoded response is written to the client.
+        """
         self._respond(
-            json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json", status
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            "application/json",
+            status,
+            headers=headers,
         )
+        return None
 
     def _file(self, path: Path) -> None:
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -688,7 +737,20 @@ class RecipeHandler(BaseHTTPRequestHandler):
         content: bytes,
         content_type: str,
         status: HTTPStatus = HTTPStatus.OK,
+        *,
+        headers: dict[str, str] | None = None,
     ) -> None:
+        """Send encoded content with the common security and cache headers.
+
+        Args:
+            content: Encoded response body.
+            content_type: MIME type of the response body.
+            status: HTTP status for the response.
+            headers: Additional headers supplied by the handler.
+
+        Returns:
+            None: Writes headers and content to the client.
+        """
         self.send_response(status)
         self.send_header(
             "Content-Type",
@@ -702,8 +764,11 @@ class RecipeHandler(BaseHTTPRequestHandler):
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; "
             "script-src 'self'; frame-ancestors 'none'",
         )
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(content)
+        return None
 
     def log_message(self, message: str, *args: object) -> None:
         """Send request diagnostics through application logging."""

@@ -8,6 +8,7 @@ const NUTRITION_FIELDS = [
   ["carbs_g", "Węglowodany (g)", "węglowodany · g"],
 ];
 const AI_NUTRITION_LABEL = "Szacunek AI";
+const STALE_NUTRITION_LABEL = "Szacunek AI może być nieaktualny. Oszacuj wartości ponownie.";
 const labels = {
   breakfast: "Śniadanie",
   lunch: "Obiad",
@@ -668,6 +669,9 @@ function renderDetail() {
           ? "Zawiera wartości szacowane przez AI"
           : AI_NUTRITION_LABEL;
       inner.append(element("p", "detail-hint", label));
+      if (recipe.stale_nutrition_variants?.includes(selectedVariant)) {
+        inner.append(element("p", "detail-hint", STALE_NUTRITION_LABEL));
+      }
     }
   } else inner.append(element("p", "detail-hint", "Brak wartości odżywczych."));
   const columns = element("div", "detail-columns");
@@ -844,7 +848,7 @@ function editorField(parent, id, title, value = "", type = "text") {
   parent.append(label, input);
   return input;
 }
-function unitField(parent, id, { value = "", required = true, maxLength } = {}) {
+function unitField(parent, id, { value = "", required = true } = {}) {
   const presets = [
     "g",
     "kg",
@@ -872,7 +876,6 @@ function unitField(parent, id, { value = "", required = true, maxLength } = {}) 
   const custom = editorField(parent, `${id}-custom`, "Własna jednostka");
   const customLabel = custom.previousElementSibling;
   parent.prepend(label, select);
-  if (maxLength != null) custom.maxLength = maxLength;
   custom.title = "Wpisz własną jednostkę.";
   const initial = value || "";
   select.value = !initial || presets.includes(initial) ? initial : "custom";
@@ -1264,6 +1267,8 @@ function addNutritionEstimateControls(fieldset, servings, available, updateOrigi
         field.value = estimate[field.dataset.nutrition];
       }
       fieldset.estimatedNutrition = estimate;
+      fieldset.nutritionBasis = response.headers.get("X-Nutrition-Basis");
+      fieldset.staleNutrition = false;
       updateOrigin();
       message.textContent = "Uzupełniono pola. Zapisz przepis, aby zachować wartości.";
     } catch (failure) {
@@ -1281,6 +1286,8 @@ function variantFields(form, kind, variant, steps, recipe, allowLegacyUnitless =
   fieldset.dataset.kind = kind;
   fieldset.originalVariant = variant;
   fieldset.estimatedNutrition = variant.nutrition_estimated ? variant.nutrition : null;
+  fieldset.nutritionBasis = variant.nutrition_basis ?? null;
+  fieldset.staleNutrition = recipe?.stale_nutrition_variants?.includes(kind);
   fieldset.append(element("legend", "", labels[kind]));
   const servings = editorField(
     fieldset,
@@ -1319,6 +1326,7 @@ function variantFields(form, kind, variant, steps, recipe, allowLegacyUnitless =
   );
   const origin = element("p", "detail-hint", AI_NUTRITION_LABEL);
   const updateOrigin = () => {
+    origin.textContent = fieldset.staleNutrition ? STALE_NUTRITION_LABEL : AI_NUTRITION_LABEL;
     origin.hidden = !matchesEstimatedNutrition(
       readNutritionValues(fieldset),
       fieldset.estimatedNutrition,
@@ -1350,13 +1358,15 @@ function readVariant(fieldset, recipe) {
   );
   if (steps.some((step) => !step)) throw new Error("Uzupełnij treść każdego kroku.");
   const unchangedSteps = JSON.stringify(steps) === JSON.stringify(original.steps || recipe?.steps);
+  const estimated = matchesEstimatedNutrition(values, fieldset.estimatedNutrition);
   return {
     ...original,
     servings: Number($(`#${kind}-servings`).value),
     ingredients,
     components,
     nutrition,
-    nutrition_estimated: matchesEstimatedNutrition(values, fieldset.estimatedNutrition),
+    nutrition_estimated: estimated,
+    nutrition_basis: estimated ? fieldset.nutritionBasis : null,
     steps: unchangedSteps ? (original.steps ?? null) : steps,
   };
 }

@@ -183,6 +183,12 @@ class Variant(VariantData):
     )
     source: Source | None = None
     nutrition_estimated: bool = False
+    nutrition_basis: str | None = Field(
+        default=None,
+        pattern=r"^[a-f0-9]{64}$",
+        exclude_if=lambda value: value is None,
+        description="Fingerprint of the ingredient quantities used for an AI estimate.",
+    )
     ingredients: list[Ingredient] = Field()
     components: list[RecipeComponent] = Field(
         default_factory=list, exclude_if=lambda components: not components

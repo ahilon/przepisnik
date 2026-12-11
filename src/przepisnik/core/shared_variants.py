@@ -53,14 +53,25 @@ class SharedVariantMerger:
             or recipe.variants[VariantKind.FEMALE].source
             or recipe.variants[VariantKind.MALE].source
         )
+        estimates = [
+            variant
+            for variant in (shared, *recipe.variants.values())
+            if variant.nutrition is not None and variant.nutrition_estimated
+        ]
+        basis = next(
+            (
+                variant.nutrition_basis
+                for variant in estimates
+                if variant.nutrition_basis is not None
+            ),
+            None,
+        )
         shared = shared.model_copy(
             deep=True,
             update={
                 "source": source,
-                "nutrition_estimated": (
-                    shared.nutrition is not None
-                    and any(variant.nutrition_estimated for variant in recipe.variants.values())
-                ),
+                "nutrition_estimated": bool(estimates),
+                "nutrition_basis": basis,
             },
         )
         return recipe.model_copy(update={"variants": {VariantKind.FAMILY: shared}})

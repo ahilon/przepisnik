@@ -95,7 +95,6 @@ function shoppingRow(item) {
   const unit = unitField(unitBox, `unit-${item.id}`, {
     value: item.unit,
     required: Boolean(item.unit),
-    maxLength: 24,
   });
   quantities.append(amountBox, unitBox);
   const actions = element("div", "shopping-row-actions");
@@ -251,7 +250,7 @@ $("#clear-shopping").addEventListener("click", async () => {
     shoppingMessage("Lista zakupów wyczyszczona.");
 });
 $("#export-shopping").addEventListener("click", exportShopping);
-const newShoppingUnit = unitField($("#shopping-unit-field"), "shopping-unit", { maxLength: 24 });
+const newShoppingUnit = unitField($("#shopping-unit-field"), "shopping-unit");
 $("#shopping-add").addEventListener("submit", async (event) => {
   event.preventDefault();
   const name = $("#shopping-name").value.trim();
