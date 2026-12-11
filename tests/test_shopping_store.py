@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from przepisnik.core.database import SqliteStore
+from przepisnik.core.models import Ingredient
 from przepisnik.core.shopping import (
     ShoppingConflictError,
     ShoppingItem,
@@ -42,6 +43,31 @@ def test_unchanged_list_does_not_write_database(recipe_data: Path) -> None:
     with SqliteStore(recipe_data) as store, store.transaction():
         assert save_shopping_list(store, saved) == saved
     assert (recipe_data / "recipes.sqlite3").read_bytes() == snapshot
+
+
+def test_shopping_preserves_long_ingredient_name_and_unit(recipe_data: Path) -> None:
+    """Persist recipe ingredient text in shopping without shortening either field."""
+    ingredient = Ingredient(
+        name="mieszanka suszonych warzyw i ziół do zupy " * 5 + "domowa",
+        unit="pełna miarka z opakowania producenta",
+        amount=2,
+    )
+    item = ShoppingItem(
+        id="dried-vegetables",
+        name=ingredient.name,
+        unit=ingredient.unit or "",
+        amount=ingredient.amount,
+    )
+    with SqliteStore(recipe_data) as store, store.transaction():
+        save_shopping_list(store, ShoppingList(items=[item]))
+    with SqliteStore(recipe_data, read_only=True) as store:
+        [saved] = load_shopping_list(store).items
+    assert (saved.name, saved.unit, saved.amount) == (
+        ingredient.name,
+        ingredient.unit,
+        ingredient.amount,
+    )
+    return None
 
 
 def test_stale_list_is_rejected(recipe_data: Path) -> None:

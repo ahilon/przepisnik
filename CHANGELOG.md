@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## [1.18.1] - Unreleased
+
+- Preserve recipes and links when importing a new recipe with the former title
+  of a renamed recipe.
+- Find recipes by ingredients in linked variants, including nested links.
+- Flag AI nutrition estimates when their ingredient quantities or servings
+  change, and preserve long ingredient names and units in the shopping list.
+- Scope the browser test serving control to the recipe details.
+
 ## [1.18.0] - Unreleased
 
 - Link a reusable recipe such as dough to another recipe variant. Show current

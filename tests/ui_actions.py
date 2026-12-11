@@ -96,7 +96,7 @@ class ApplicationActions:
         Returns:
             None: The serving input has lost focus and triggered its change event.
         """
-        field = self._page.get_by_label("Liczba porcji", exact=True)
+        field = self._page.locator("#detail-servings")
         field.fill(value)
         field.press("Tab")
         return None

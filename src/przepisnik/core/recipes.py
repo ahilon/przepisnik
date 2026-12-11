@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from przepisnik.core.components import RecipeComponents
 from przepisnik.core.models import DishType, MealType, Recipe, UserMetadata, VariantKind, slugify
 from przepisnik.errors import StoreError
 
@@ -29,8 +30,17 @@ class RecipeFilters:
 
 
 def select_recipes(recipes: list[Recipe], filters: RecipeFilters) -> list[Recipe]:
-    """Apply combined filters to current effective categories and ingredient names."""
+    """Apply filters to titles, categories and own or linked ingredients.
+
+    Args:
+        recipes: Collection, including the sources used by component links.
+        filters: Combined search and visibility criteria.
+
+    Returns:
+        list[Recipe]: Matching recipes in the original collection order.
+    """
     needle = slugify(filters.query)
+    ingredient_matches = _ingredient_matches(recipes, needle) if needle else set()
     return [
         recipe
         for recipe in recipes
@@ -41,14 +51,30 @@ def select_recipes(recipes: list[Recipe], filters: RecipeFilters) -> list[Recipe
         and (not filters.favorite or recipe.user.favorite)
         and (not filters.tag or filters.tag in recipe.user.tags)
         and (not filters.uncategorized or not recipe.effective_meal_types)
-        and (
-            not needle
-            or needle in slugify(recipe.title)
-            or any(
-                needle in slugify(i.name) for v in recipe.variants.values() for i in v.ingredients
-            )
-        )
+        and (not needle or needle in slugify(recipe.title) or recipe.id in ingredient_matches)
     ]
+
+
+def _ingredient_matches(recipes: list[Recipe], needle: str) -> set[str]:
+    """Propagate ingredient matches from linked variants without scaling their amounts.
+
+    Args:
+        recipes: Collection used both for searching and component lookup.
+        needle: Nonempty normalized search phrase.
+
+    Returns:
+        set[str]: IDs with a matching ingredient in at least one of their variants.
+    """
+    by_id = {recipe.id: recipe for recipe in recipes}
+    ordered = RecipeComponents(by_id.get).ordered_recipes(recipes)
+    matched: set[tuple[str, VariantKind]] = set()
+    for recipe in ordered.values():
+        for kind, variant in recipe.variants.items():
+            if any(needle in slugify(ingredient.name) for ingredient in variant.ingredients) or any(
+                (link.recipe_id, link.variant) in matched for link in variant.components
+            ):
+                matched.add((recipe.id, kind))
+    return {identity for identity, _ in matched}
 
 
 def update_metadata(

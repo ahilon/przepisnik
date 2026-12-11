@@ -130,20 +130,26 @@ class SqliteStore:
         )
         return [title for _, title in rows]
 
-    def save(self, recipe: Recipe, image: ImageData | None = None) -> Recipe:
+    def save(
+        self, recipe: Recipe, image: ImageData | None = None, *, create_only: bool = False
+    ) -> Recipe:
         """Save changed content without breaking live component references.
 
         Args:
             recipe: Complete proposed recipe, written in the caller's transaction.
             image: Optional replacement photo.
+            create_only: Require an unused identity inside the write transaction.
 
         Returns:
             Recipe: Saved recipe with current timestamps.
 
         Raises:
             RecipeComponentError: If a link is invalid or a removed variant is in use.
+            StoreError: If creating a recipe with an identity already in use.
         """
         current = self.get(recipe.id)
+        if create_only and current is not None:
+            raise StoreError(f"Recipe identity already exists: {recipe.id}")
         changes: dict[str, object] = {
             "created_at": current.created_at if current else recipe.created_at,
         }

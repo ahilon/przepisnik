@@ -15,7 +15,15 @@ from pydantic import BaseModel, Field
 
 from przepisnik.core.identity import draft_fingerprint
 from przepisnik.core.merge import MergeOutcome, merge_variant, replace_variant
-from przepisnik.core.models import ImportedSource, Recipe, RecipeDraft, Source, VariantKind, slugify
+from przepisnik.core.models import (
+    ImportedSource,
+    Recipe,
+    RecipeDraft,
+    Source,
+    VariantKind,
+    recipe_id_for,
+    slugify,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,8 +57,10 @@ class RecipeStore(Protocol):
         """Record successfully consumed source content."""
         ...
 
-    def save(self, recipe: Recipe, image: ImageData | None = None) -> Recipe:
-        """Store a recipe and optionally its photo; return the stored recipe."""
+    def save(
+        self, recipe: Recipe, image: ImageData | None = None, *, create_only: bool = False
+    ) -> Recipe:
+        """Store a recipe and require a free identity when creating it."""
         ...
 
 
@@ -227,10 +237,14 @@ class RecipeImporter:
                 )
                 continue
             recipe = result.recipe
-            if result.outcome is MergeOutcome.CREATED:
+            creating = result.outcome is MergeOutcome.CREATED
+            if creating:
+                recipe = self._assign_identity(recipe, pending)
                 created_ids.add(recipe.id)
             if result.outcome is not MergeOutcome.UNCHANGED and not options.dry_run:
-                recipe = self._store.save(recipe, item.image if recipe.image is None else None)
+                recipe = self._store.save(
+                    recipe, item.image if recipe.image is None else None, create_only=creating
+                )
             recipe = self._enrich(recipe, item.draft, options, enriched_meals)
             pending[recipe.id] = recipe
             consumed[fingerprint] = recipe.id
@@ -273,6 +287,23 @@ class RecipeImporter:
         updated = recipe.model_copy(update={"meal_types": meals})
         enriched.append(recipe.id)
         return updated if options.dry_run else self._store.save(updated)
+
+    def _assign_identity(self, recipe: Recipe, pending: dict[str, Recipe]) -> Recipe:
+        """Pick an unused ID, including IDs reserved by renamed or pending recipes.
+
+        Args:
+            recipe: New recipe with its proposed title-based identity.
+            pending: Recipes already handled in this import, also during preview.
+
+        Returns:
+            Recipe: New recipe with an unused identity and its matching version.
+        """
+        identity = recipe.id
+        version = recipe.version
+        while identity in pending or self._store.get(identity) is not None:
+            version += 1
+            identity = recipe_id_for(recipe.title, version)
+        return recipe.model_copy(update={"id": identity, "version": version})
 
     def _versions(self, title: str, pending: dict[str, Recipe]) -> list[Recipe]:
         """Return stored versions overlaid with recipes changed earlier in this run."""

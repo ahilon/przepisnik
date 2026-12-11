@@ -8,7 +8,7 @@ from przepisnik.core.components import RecipeComponentError, RecipeComponents
 from przepisnik.core.database import SqliteStore
 from przepisnik.core.models import Ingredient, Recipe, RecipeComponent, Variant, VariantKind
 from przepisnik.core.recipe_exchange import ExchangeFileError, RecipeExchange, export_recipes
-from przepisnik.core.recipes import transfer_variant
+from przepisnik.core.recipes import RecipeFilters, select_recipes, transfer_variant
 
 _FAMILY = VariantKind.FAMILY
 
@@ -90,6 +90,28 @@ def test_invalid_links_and_removing_a_used_variant_leave_recipes_intact(tmp_path
             detached = store.save(_recipe(pastry.id, Variant(ingredients=[butter])))
         assert detached.variants[_FAMILY].components == []
         assert set(transfer_variant(store, dough.id, kinds).variants) == {VariantKind.FEMALE}
+    return None
+
+
+def test_search_follows_only_linked_variants_through_multiple_recipes() -> None:
+    """Find both direct and nested uses of flour while keeping other variants separate."""
+    dough = Recipe(
+        id="dough",
+        title="Ciasto",
+        steps=["Zagnieć."],
+        variants={
+            _FAMILY: Variant(ingredients=[Ingredient(name="Mąka")]),
+            VariantKind.MALE: Variant(ingredients=[Ingredient(name="Otręby")]),
+        },
+    )
+    dough_link = RecipeComponent(recipe_id=dough.id, variant=_FAMILY, portions=0.5)
+    pastry = _recipe("pastry", Variant(ingredients=[], components=[dough_link]))
+    roll_link = RecipeComponent(recipe_id=pastry.id, variant=_FAMILY, portions=1)
+    roll = _recipe("roll", Variant(ingredients=[], components=[roll_link]))
+    recipes = [roll, pastry, dough]
+
+    assert select_recipes(recipes, RecipeFilters(query="maka")) == recipes
+    assert select_recipes(recipes, RecipeFilters(query="otreby")) == [dough]
     return None
 
 

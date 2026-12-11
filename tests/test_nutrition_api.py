@@ -1,17 +1,26 @@
 """Verify nutrition estimates through the local API with an offline provider transport."""
 
 import json
+from contextlib import closing
 from http import HTTPStatus
-from http.client import HTTPResponse, HTTPSConnection
+from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
 from pathlib import Path
 from typing import cast
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 from test_shared_variant_api import RecipeClient
 
 from przepisnik.core.database import SqliteStore
-from przepisnik.core.models import Recipe, VariantKind
+from przepisnik.core.models import (
+    Ingredient,
+    Nutrition,
+    Recipe,
+    RecipeComponent,
+    Variant,
+    VariantKind,
+)
 from przepisnik.web import nutrition_ai
 from przepisnik.web.nutrition_ai import NutritionEstimator, OpenAINutritionEstimator
 
@@ -139,6 +148,88 @@ def test_estimate_uses_draft_quantities_and_persists_only_on_save(
     assert female.nutrition is not None
     assert female.nutrition.model_dump() == _TOTALS
     assert saved.variants[VariantKind.MALE] == shared_recipe.variants[VariantKind.MALE]
+    return None
+
+
+@pytest.mark.parametrize("nutrition_estimator", [True], indirect=True)
+def test_source_edit_invalidates_linked_estimate_and_combined_view(
+    app_url: str, recipe_data: Path, provider_connection: Mock
+) -> None:
+    """Track the estimate's inputs through the API and retain manually entered nutrition.
+
+    Args:
+        app_url: Address of the isolated recipe server.
+        recipe_data: Disposable collection for the linked source and consuming recipe.
+        provider_connection: Offline provider returning controlled nutrition values.
+    """
+    flour = Ingredient(name="Mąka", amount=200, unit="g")
+    dough = Recipe(
+        id="nutrition-dough",
+        title="Ciasto",
+        steps=["Zagnieć."],
+        variants={VariantKind.FAMILY: Variant(ingredients=[flour])},
+    )
+    component = RecipeComponent(recipe_id=dough.id, variant=VariantKind.FAMILY, portions=0.5)
+    manual = Variant(
+        ingredients=[], components=[component], nutrition=Nutrition.model_validate(_TOTALS)
+    )
+    pastry = Recipe(
+        id="nutrition-pastry",
+        title="Paszteciki",
+        steps=["Uformuj."],
+        variants={
+            VariantKind.FEMALE: manual.model_copy(update={"nutrition_estimated": True}),
+            VariantKind.MALE: manual,
+        },
+    )
+    with SqliteStore(recipe_data) as store, store.transaction():
+        store.save(dough)
+        store.save(pastry)
+
+    api = RecipeClient(app_url)
+    path = f"/api/recipes/{pastry.id}"
+    status, legacy = api.request("GET", path)
+    assert status == HTTPStatus.OK
+    assert legacy["stale_nutrition_variants"] == ["combined", "female"]
+    request = {"servings": 1, "ingredients": [], "components": [component.model_dump(mode="json")]}
+    with closing(HTTPConnection(urlsplit(app_url).netloc, timeout=5)) as connection:
+        connection.request(
+            "POST",
+            _ESTIMATE_PATH,
+            body=json.dumps(request),
+            headers={"Content-Type": "application/json", "Origin": app_url},
+        )
+        response = connection.getresponse()
+        assert response.status == HTTPStatus.OK
+        estimate = json.loads(response.read())
+        basis = response.getheader("X-Nutrition-Basis")
+        assert basis is not None
+    provider_connection.request.assert_called_once()
+    request_body = json.loads(provider_connection.request.call_args.kwargs["body"])
+    assert json.loads(request_body["input"])["ingredients"] == [
+        {"name": "Mąka", "amount": 100, "unit": "g"}
+    ]
+
+    variants = cast(dict[str, dict[str, object]], legacy["variants"])
+    variants["female"].update(nutrition=estimate, nutrition_basis=basis)
+    status, _ = api.request(
+        "POST", path, {"recipe": {"variants": variants}, "updated_at": legacy["updated_at"]}
+    )
+    assert status == HTTPStatus.OK
+    status, fresh = api.request("GET", path)
+    assert status == HTTPStatus.OK
+    assert fresh["stale_nutrition_variants"] == []
+
+    changed_source = Variant(ingredients=[flour.model_copy(update={"amount": 400})])
+    with SqliteStore(recipe_data) as store, store.transaction():
+        store.save(dough.model_copy(update={"variants": {VariantKind.FAMILY: changed_source}}))
+    status, changed = api.request("GET", path)
+    assert status == HTTPStatus.OK
+    assert changed["stale_nutrition_variants"] == ["combined", "female"]
+    updated = cast(dict[str, dict[str, object]], changed["variants"])
+    assert updated["male"]["nutrition"] == _TOTALS
+    assert updated["female"]["nutrition"] == _TOTALS
+    assert updated["female"]["nutrition_basis"] == basis
     return None
 
 

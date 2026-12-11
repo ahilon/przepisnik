@@ -85,6 +85,9 @@
   font-size: 15px;
   line-height: 1.4;
 }
+.shopping-product-name {
+  overflow-wrap: anywhere;
+}
 .shopping-check input {
   width: 20px;
   height: 20px;

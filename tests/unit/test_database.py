@@ -50,6 +50,17 @@ def test_queries_return_validated_recipes(store: SqliteStore) -> None:
     assert store.integrity_errors() == []
 
 
+def test_creation_refuses_existing_recipe_identity(store: SqliteStore) -> None:
+    """Prevent create-only writes from overwriting an existing recipe with the same ID."""
+    with store.transaction():
+        existing = store.save(recipe(), create_only=True)
+    duplicate = existing.model_copy(update={"title": "Inny przepis"})
+    with pytest.raises(StoreError, match=existing.id), store.transaction():
+        store.save(duplicate, create_only=True)
+    assert store.get(existing.id) == existing
+    return None
+
+
 def test_image_is_stored_by_content_hash(store: SqliteStore) -> None:
     """Write each image once and keep the existing name for identical uploads."""
     saved = store.save(recipe(), ImageData(PNG_BYTES, "PNG"))
