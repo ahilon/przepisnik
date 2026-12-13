@@ -343,8 +343,9 @@ Branches use `<type>/<kebab-case-summary>`. Commit messages and PR titles use
 `workflow`, `test`, `refactor`, `perf`, `build` and `chore`.
 
 During an authorized PR publication, the GitHub skill adds the label mapped from
-the PR title type through `gh`, preserving existing labels. The canonical
-[PR label mapping](.agents/skills/project-github/references/pr-labels.md) defines
+the PR title type through `gh`, preserving unrelated labels. It also applies one version label and adds `agent`
+when the agent authored code. The canonical
+[PR label mapping](.agents/preferences/github.md) defines
 `fix`, `skill`, `test`/`tests`, `feat`, `docs`, `chore`, `workflow` and `build`;
 other types have no automatic label until a mapping is agreed. Type labels add no
 CI check. A separate metadata-only close/reopen workflow keeps `rejected` on

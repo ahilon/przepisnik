@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.19.1] - Unreleased
+
+- Keep PR labels, versioning and verification rules in `.agents/preferences/github.md`
+  so the GitHub skill can be reused across repositories.
+
 ## [1.19.0] - Unreleased
 
 - Open recipes that directly use a component from its details.

@@ -1,9 +1,9 @@
 # Prepare the task branch
 
-This is authorized by an accepted implementation plan or an explicit GitHub
+This is authorized by an accepted implementation plan that includes preparation or an explicit GitHub
 prepare/publish request. It is not a standing instruction to alter Git during
 planning, review or status-only requests. Use the configured repository/base
-(normally `origin` and `main`); verify them rather than assuming every clone agrees.
+and verify the actual remote and default branch.
 
 1. Inspect status, staged/unstaged/untracked paths, current branch, remotes,
    upstream and local commits. Stop for an ongoing merge/rebase, detached HEAD or
@@ -30,7 +30,7 @@ planning, review or status-only requests. Use the configured repository/base
    to the base and perform step 4. If a published branch disappeared but merge is
    unconfirmed, or its PR closed without merge, stop and report the evidence. Do
    not abandon unpublished commits or recreate the deleted branch implicitly.
-7. Once the base is verified current, create `<type>/<kebab-case-summary>` for a
+7. Once the base is verified current, create a branch using the project convention for a
    new task; never create a fresh task branch from stale/merged task history. An
    existing current branch for the same active task need not be recreated.
 8. Restore only this operation's recorded stash onto the intended task branch
