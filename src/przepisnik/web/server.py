@@ -263,8 +263,12 @@ class RecipeHandler(BaseHTTPRequestHandler):
             and stale.intersection({VariantKind.FEMALE.value, VariantKind.MALE.value})
         ):
             stale.add(COMBINED_VARIANT)
-        can_merge = SharedVariantMerger().can_merge(recipe) and not store.component_users(
-            recipe.id, {VariantKind.FEMALE, VariantKind.MALE}
+        references = store.component_references(recipe.id)
+        used_by: dict[str, dict[str, str]] = {}
+        for identity, title, parent, _ in references:
+            used_by.setdefault(identity, {"id": identity, "title": title, "variant": parent})
+        can_merge = SharedVariantMerger().can_merge(recipe) and not any(
+            source in {VariantKind.FEMALE, VariantKind.MALE} for _, _, _, source in references
         )
         return {
             **recipe.model_dump(mode="json"),
@@ -278,6 +282,7 @@ class RecipeHandler(BaseHTTPRequestHandler):
             },
             "stale_nutrition_variants": sorted(stale),
             "can_merge_variants": can_merge,
+            "used_by": list(used_by.values()),
             "nutrition_ai_available": self._nutrition_estimator is not None,
             "shared_sources": [
                 source.model_dump(mode="json") for source in self._shared_sources(store, recipe)

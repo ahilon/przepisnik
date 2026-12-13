@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.19.0] - Unreleased
+
+- Open recipes that directly use a component from its details.
+- Make the add-recipe button more prominent and give it a full row on mobile.
+
 ## [1.18.1] - Unreleased
 
 - Preserve recipes and links when importing a new recipe with the former title

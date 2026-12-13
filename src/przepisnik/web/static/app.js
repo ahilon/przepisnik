@@ -695,6 +695,17 @@ function renderDetail() {
   preparation.append(steps);
   columns.append(ingredients, preparation);
   inner.append(columns);
+  if (recipe.used_by?.length) {
+    const usage = element("section", "recipe-usage");
+    usage.append(element("h3", "", "Używany w przepisach"));
+    for (const parent of recipe.used_by) {
+      const link = element("button", "link-button", parent.title);
+      link.type = "button";
+      link.addEventListener("click", () => openRecipe(parent.id, parent.variant));
+      usage.append(link);
+    }
+    inner.append(usage);
+  }
   if (recipe.suggested_batch_portions)
     inner.append(
       element(

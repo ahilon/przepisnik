@@ -450,6 +450,15 @@ main {
 }
 .topbar .primary {
   margin-top: 0;
+  margin-right: auto;
+  min-height: 46px;
+  padding: 12px 24px;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 3px 8px rgb(39 77 57 / 18%);
+}
+.topbar .primary:hover {
+  background: #193827;
 }
 .local-badge {
   letter-spacing: 0;
@@ -822,6 +831,18 @@ dialog::backdrop {
   padding-top: 20px;
   border: 0;
 }
+.recipe-usage {
+  display: grid;
+  justify-items: start;
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.recipe-usage .link-button {
+  min-height: 44px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
 .component-preview {
   margin-bottom: 16px;
   padding: 14px;
@@ -952,8 +973,11 @@ dialog::backdrop {
   .topbar {
     min-height: 55px;
   }
-  .topbar .primary,
+  .topbar .primary {
+    flex-basis: 100%;
+  }
   .topbar .secondary {
+    margin-right: auto;
     font-size: 11px;
     padding: 9px 12px;
   }

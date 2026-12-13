@@ -9,8 +9,32 @@ from przepisnik.core.database import SqliteStore
 from przepisnik.core.models import Ingredient, Recipe, Variant, VariantKind
 
 
+def _open_parent(page: Page, title: str) -> None:
+    """Follow a direct reference from the source details.
+
+    Args:
+        page: Browser showing the dough.
+        title: Expected parent recipe.
+
+    Returns:
+        None: The parent details are visible.
+    """
+    expect(page.get_by_role("heading", name="Używany w przepisach")).to_be_visible()
+    page.locator("#detail").get_by_role("button", name=title, exact=True).click()
+    expect(page.locator("#detail-title")).to_have_text(title)
+    return None
+
+
 def test_link_edit_source_and_detach_recipe(app_page: Page, recipe_data: Path) -> None:
-    """Link dough, buy scaled ingredients, see a source edit and detach it again."""
+    """Follow a link both ways, check scaled ingredients and detach the dough.
+
+    Args:
+        app_page: Browser connected to the isolated collection.
+        recipe_data: Disposable directory for the two test recipes.
+
+    Returns:
+        None: Both views reflect the current link.
+    """
     titles = ("Ciasto testowe", "Paszteciki testowe")
     with SqliteStore(recipe_data) as store, store.transaction():
         store.save(
@@ -72,8 +96,7 @@ def test_link_edit_source_and_detach_recipe(app_page: Page, recipe_data: Path) -
     editor.get_by_label("Ilość", exact=True).fill("1200")
     app.save_recipe()
     expect(page.locator("#detail .ingredients")).to_contain_text("Mąka testowa — 1200 g")
-    page.locator("#close-detail").click()
-    app.open_recipe(titles[1])
+    _open_parent(page, titles[1])
     expect(component).to_contain_text("Mąka testowa — 600 g")
     app.open_editor()
     expect(editor.get_by_label("Liczba porcji na cały wariant")).to_have_value("0.5")
@@ -81,4 +104,8 @@ def test_link_edit_source_and_detach_recipe(app_page: Page, recipe_data: Path) -
     app.save_recipe()
     expect(page.locator("#detail .ingredients")).to_contain_text("Masło testowe — 0,5 kostka")
     expect(component).to_have_count(0)
+    page.locator("#close-detail").click()
+    app.search_product(titles[0])
+    app.open_recipe(titles[0])
+    expect(page.get_by_role("heading", name="Używany w przepisach")).to_have_count(0)
     return None
