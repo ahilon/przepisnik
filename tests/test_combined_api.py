@@ -107,4 +107,12 @@ def test_combined_details_resolve_component_from_two_portion_sizes(
         assert combined["portions"] == 1.25
         assert combined["ingredients"][0]["amount"] == 625
         assert combined["steps"] == ["Knead."]
+        assert detail["used_by"] == []
+
+        client.request("GET", f"/api/recipes/{dough.id}")
+        response = client.getresponse()
+        assert response.status == HTTPStatus.OK
+        assert json.loads(response.read())["used_by"] == [
+            {"id": pastry.id, "title": pastry.title, "variant": "female"}
+        ]
     return None

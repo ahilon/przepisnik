@@ -32,6 +32,13 @@ def test_header_actions_stay_in_viewport(app_page: Page, width: int, height: int
     for action in actions:
         expect(action).to_be_in_viewport(ratio=1)
 
+    if width == 320:
+        add, import_button, shopping = [action.bounding_box() for action in actions]
+        assert add and import_button and shopping
+        assert add["height"] >= 44
+        assert add["y"] + add["height"] <= min(import_button["y"], shopping["y"])
+        assert add["width"] >= import_button["width"] + shopping["width"]
+
     app_page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     expect(app_page.get_by_role("heading", level=1)).not_to_be_in_viewport()
     for action in actions:

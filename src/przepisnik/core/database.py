@@ -7,7 +7,6 @@ stable IDs, title lookup, sources and consumed source content independently of e
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -119,16 +118,32 @@ class SqliteStore:
         """
         if not kinds:
             return []
+        users = {
+            identity: title
+            for identity, title, _, source in self.component_references(recipe_id)
+            if source in kinds
+        }
+        return list(users.values())
+
+    def component_references(self, recipe_id: str) -> list[tuple[str, str, str, str]]:
+        """Find direct uses across all variants of a recipe.
+
+        Args:
+            recipe_id: Identity of the source recipe.
+
+        Returns:
+            Rows of parent ID, title, parent variant and referenced source variant.
+        """
         rows = self._connection.execute(
-            "SELECT DISTINCT recipe.id, json_extract(recipe.payload, '$.title') "
+            "SELECT DISTINCT recipe.id, json_extract(recipe.payload, '$.title'), "
+            "variant.key, json_extract(component.value, '$.variant') "
             "FROM recipes AS recipe, json_each(recipe.payload, '$.variants') AS variant, "
             "json_each(variant.value, '$.components') AS component "
             "WHERE json_extract(component.value, '$.recipe_id') = ? "
-            "AND json_extract(component.value, '$.variant') IN (SELECT value FROM json_each(?)) "
-            "ORDER BY recipe.id",
-            (recipe_id, json.dumps(sorted(kinds))),
+            "ORDER BY recipe.id, variant.key",
+            (recipe_id,),
         )
-        return [title for _, title in rows]
+        return [(identity, title, parent, source) for identity, title, parent, source in rows]
 
     def save(
         self, recipe: Recipe, image: ImageData | None = None, *, create_only: bool = False
