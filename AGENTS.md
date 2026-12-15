@@ -7,6 +7,8 @@ Use these rules in Codex and Claude Code. Canonical procedures live in
   Planning is read-only behavior: present the plan in conversation and wait for
   approval before implementation. Current host permissions are unchanged; this
   agreement is not a separate filesystem sandbox.
+- Use [GitHub preferences](.agents/preferences/github.md) for branch naming,
+  release metadata, publication checks and PR labels in this repository.
 - After plan approval, use `project-github` in prepare mode to synchronize the
   task branch, then `project-developer` in implement mode. Do not write/run tests
   during implementation unless the user explicitly authorized a broader phase.
